@@ -139,6 +139,7 @@
     font-size:12.5px;cursor:pointer;
   }
   button.ghost:hover{border-color:var(--rec);}
+  button.ghost.small{padding:5px 10px;font-size:11px;}
   .spinner{width:13px;height:13px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;}
   @keyframes spin{to{transform:rotate(360deg);}}
 
@@ -156,7 +157,18 @@
   .beat-head{display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-bottom:6px;}
   .beat textarea{margin-bottom:6px;}
   .beat .visual-tag{font-family:var(--font-mono);font-size:10.5px;color:var(--amber);}
+  .beat input.visual-input{
+    font-family:var(--font-mono);font-size:10.5px;color:var(--amber);background:transparent;border:1px solid transparent;
+    border-radius:4px;padding:2px 4px;width:100%;text-align:right;
+  }
+  .beat input.visual-input:hover, .beat input.visual-input:focus{border-color:var(--line);}
   .beat-image{width:100%;max-height:160px;object-fit:cover;border-radius:8px;margin-top:6px;display:block;}
+  .beat-image-row{display:flex;align-items:flex-end;gap:8px;margin-top:6px;}
+  .beat-image-row .beat-image{margin-top:0;flex:1;}
+
+  .video-style-picker{display:flex;flex-direction:column;gap:6px;}
+  .video-style-opt{display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;}
+  .ai-video-note{font-size:11.5px;color:var(--amber);background:rgba(242,183,5,0.08);border:1px solid rgba(242,183,5,0.3);border-radius:8px;padding:8px 10px;margin-top:2px;}
 
   .hashtags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;}
   .tag{background:var(--surface2);border:1px solid var(--line);border-radius:20px;padding:5px 11px;font-size:12px;font-family:var(--font-mono);}
@@ -373,9 +385,30 @@
 
         <label>Guion por bloques</label>
         <div id="beatsContainer"></div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
           <button class="ghost" id="generateImagesBtn" type="button">🖼️ Generar imágenes relacionadas</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
+          <select id="voiceSelect" style="max-width:220px;"></select>
+          <button class="ghost small" id="previewVoiceBtn" type="button">▶ Escuchar</button>
+          <audio id="voicePreviewPlayer" style="display:none;"></audio>
           <button class="ghost" id="generateVoiceBtn" type="button">🎙️ Generar narración (voz IA)</button>
+        </div>
+        <div class="video-style-picker" style="margin-bottom:10px;">
+          <label class="video-style-opt">
+            <input type="radio" name="videoStyle" value="kenburns" checked>
+            <span>🖼️ Movimiento simple (gratis)</span>
+          </label>
+          <label class="video-style-opt">
+            <input type="radio" name="videoStyle" value="ai_video">
+            <span>🎬 Video generado por IA (más lento, con costo)</span>
+          </label>
+          <div class="ai-video-note" id="aiVideoNote" style="display:none;">
+            Cada bloque se convierte en un clip de video real con IA (fal.ai) en vez de una imagen fija.
+            Estimado: ~$2-3 por short y varios minutos de espera. Se cobra en tu propia cuenta de fal.ai.
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
           <button class="ghost" id="generateVideoBtn" type="button">🎬 Armar y ver el short</button>
         </div>
         <div id="imagesErrorBox"></div>
@@ -542,8 +575,34 @@ function newDraftObj(){
     hook:'', beats:[], titulos:[], tituloSeleccionado:0,
     descripcion:'', hashtags:[], miniaturaTexto:'',
     checklist:{chk1:false,chk2:false,chk3:false,chk4:false}, iaGenerativa:false,
-    stage:1, titleForList:'Short sin título'
+    stage:1, titleForList:'Short sin título', voiceId:null, videoStyle:'kenburns'
   };
+}
+
+let voicesList = [];
+
+async function loadVoices(){
+  try{
+    const r = await fetch('/api/voices');
+    voicesList = await r.json();
+    if(!Array.isArray(voicesList)) voicesList = [];
+  }catch(e){
+    console.error('No se pudieron cargar las voces', e);
+    voicesList = [];
+  }
+  populateVoiceSelect();
+}
+
+function populateVoiceSelect(){
+  const sel = document.getElementById('voiceSelect');
+  if(!voicesList.length){
+    sel.innerHTML = '<option value="">(sin voces disponibles)</option>';
+    return;
+  }
+  sel.innerHTML = voicesList.map(v=>`<option value="${v.voiceId}">${escapeHtml(v.name)}</option>`).join('');
+  const current = (draft && draft.voiceId) || voicesList[0].voiceId;
+  sel.value = current;
+  if(draft) draft.voiceId = current;
 }
 
 function setStage(n){
@@ -596,7 +655,8 @@ async function saveDraft(){
         hook: draft.hook, beats: draft.beats, titulos: draft.titulos,
         tituloSeleccionado: draft.tituloSeleccionado, descripcion: draft.descripcion,
         hashtags: draft.hashtags, miniaturaTexto: draft.miniaturaTexto,
-        stage: draft.stage, checklist: draft.checklist, iaGenerativa: draft.iaGenerativa
+        stage: draft.stage, checklist: draft.checklist, iaGenerativa: draft.iaGenerativa,
+        voiceId: draft.voiceId, videoStyle: draft.videoStyle
       })
     });
     renderDraftList();
@@ -650,6 +710,10 @@ function hydrateFormFromDraft(){
 
 function renderStage2(){
   document.getElementById('hookField').value = draft.hook || '';
+  if(voicesList.length) populateVoiceSelect();
+  const style = draft.videoStyle || 'kenburns';
+  document.querySelectorAll('input[name="videoStyle"]').forEach(r=>{ r.checked = (r.value === style); });
+  document.getElementById('aiVideoNote').style.display = (style === 'ai_video') ? 'block' : 'none';
   const opts = document.getElementById('titulosOpciones');
   opts.innerHTML = (draft.titulos||[]).map((t,i)=>`
     <label class="titulo-opt ${i===draft.tituloSeleccionado?'sel':''}" data-i="${i}">
@@ -667,13 +731,26 @@ function renderStage2(){
   const beatsEl = document.getElementById('beatsContainer');
   beatsEl.innerHTML = (draft.beats||[]).map((b,i)=>`
     <div class="beat">
-      <div class="beat-head"><span>BLOQUE ${i+1} · ${escapeHtml(b.tiempo||'')}</span><span class="visual-tag">${escapeHtml(b.visual||'')}</span></div>
+      <div class="beat-head">
+        <span>BLOQUE ${i+1} · ${escapeHtml(b.tiempo||'')}</span>
+        <input class="visual-input" data-visual="${i}" value="${escapeHtml(b.visual||'')}" placeholder="Qué mostrar en pantalla...">
+      </div>
       <textarea rows="2" data-beat="${i}">${escapeHtml(b.texto||'')}</textarea>
-      ${b.imagePath ? `<img class="beat-image" src="${b.imagePath}" alt="Imagen generada para el bloque ${i+1}">` : ''}
+      <div class="beat-image-row">
+        ${b.imagePath ? `<img class="beat-image" src="${b.imagePath}?t=${Date.now()}" alt="Imagen generada para el bloque ${i+1}">` : ''}
+        <button class="ghost small" type="button" data-regen="${i}">🔄 ${b.imagePath?'Regenerar':'Generar'} imagen</button>
+      </div>
+      <div class="error-box" data-regen-error="${i}" style="display:none;"></div>
     </div>
   `).join('');
   beatsEl.querySelectorAll('textarea').forEach(ta=>{
     ta.addEventListener('input', ()=>{ draft.beats[ta.dataset.beat].texto = ta.value; });
+  });
+  beatsEl.querySelectorAll('input.visual-input').forEach(inp=>{
+    inp.addEventListener('input', ()=>{ draft.beats[inp.dataset.visual].visual = inp.value; });
+  });
+  beatsEl.querySelectorAll('[data-regen]').forEach(btn=>{
+    btn.addEventListener('click', ()=>regenerateBeatImage(parseInt(btn.dataset.regen)));
   });
 
   document.getElementById('descField').value = draft.descripcion || '';
@@ -779,6 +856,61 @@ document.getElementById('generateImagesBtn').addEventListener('click', async ()=
   }
 });
 
+async function regenerateBeatImage(i){
+  const errEl = document.querySelector(`[data-regen-error="${i}"]`);
+  errEl.style.display = 'none';
+  errEl.innerHTML = '';
+  if(!draft || !draft.id) return;
+
+  const btn = document.querySelector(`[data-regen="${i}"]`);
+  const visualInput = document.querySelector(`input.visual-input[data-visual="${i}"]`);
+  const originalLabel = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Generando...';
+  try{
+    const response = await fetch('/api/projects/'+draft.id+'/beats/'+i+'/image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visual: visualInput.value })
+    });
+    const result = await response.json();
+    if(!response.ok) throw new Error(result.error || 'No se pudo generar la imagen.');
+    draft.beats = result.beats || draft.beats;
+    renderStage2();
+    renderPhone();
+  }catch(e){
+    console.error(e);
+    errEl.style.display = 'block';
+    errEl.innerHTML = escapeHtml(e.message);
+    btn.disabled = false;
+    btn.innerHTML = originalLabel;
+  }
+}
+
+document.querySelectorAll('input[name="videoStyle"]').forEach(r=>{
+  r.addEventListener('change', (e)=>{
+    if(!draft) return;
+    draft.videoStyle = e.target.value;
+    document.getElementById('aiVideoNote').style.display = (e.target.value === 'ai_video') ? 'block' : 'none';
+    saveDraft();
+  });
+});
+
+document.getElementById('voiceSelect').addEventListener('change', (e)=>{
+  if(!draft) return;
+  draft.voiceId = e.target.value;
+  saveDraft();
+});
+
+document.getElementById('previewVoiceBtn').addEventListener('click', ()=>{
+  const sel = document.getElementById('voiceSelect');
+  const voice = voicesList.find(v=>v.voiceId === sel.value);
+  if(!voice || !voice.previewUrl) return;
+  const player = document.getElementById('voicePreviewPlayer');
+  player.src = voice.previewUrl;
+  player.play().catch(e=>console.error('No se pudo reproducir la muestra de voz', e));
+});
+
 document.getElementById('generateVoiceBtn').addEventListener('click', async ()=>{
   const errEl = document.getElementById('voiceErrorBox');
   errEl.innerHTML = '';
@@ -791,7 +923,11 @@ document.getElementById('generateVoiceBtn').addEventListener('click', async ()=>
   const originalLabel = btn.innerHTML;
   btn.innerHTML = '<span class="spinner"></span> Generando narración...';
   try{
-    const response = await fetch('/api/projects/'+draft.id+'/voice', { method: 'POST' });
+    const response = await fetch('/api/projects/'+draft.id+'/voice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voiceId: draft.voiceId })
+    });
     const result = await response.json();
     if(!response.ok) throw new Error(result.error || 'No se pudo generar la narración.');
     draft.beats = result.beats || draft.beats;
@@ -825,12 +961,19 @@ document.getElementById('generateVideoBtn').addEventListener('click', async ()=>
     errEl.innerHTML = '<div class="error-box">Genera el guion primero.</div>';
     return;
   }
+  const style = draft.videoStyle || 'kenburns';
   const btn = document.getElementById('generateVideoBtn');
   btn.disabled = true;
   const originalLabel = btn.innerHTML;
-  btn.innerHTML = '<span class="spinner"></span> Armando el video... (puede tardar un par de minutos)';
+  btn.innerHTML = style === 'ai_video'
+    ? '<span class="spinner"></span> Generando video con IA... (varios minutos, con costo)'
+    : '<span class="spinner"></span> Armando el video... (puede tardar un par de minutos)';
   try{
-    const response = await fetch('/api/projects/'+draft.id+'/video', { method: 'POST' });
+    const response = await fetch('/api/projects/'+draft.id+'/video', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ style })
+    });
     const result = await response.json();
     if(!response.ok) throw new Error(result.error || 'No se pudo armar el video.');
     draft.videoPath = result.videoPath;
@@ -1157,6 +1300,7 @@ draft = newDraftObj();
 setStage(1);
 renderDraftList();
 loadChannels();
+loadVoices();
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

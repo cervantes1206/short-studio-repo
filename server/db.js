@@ -60,5 +60,8 @@ function addColumnIfMissing(table, columnDef) {
 }
 addColumnIfMissing('projects', 'video_path TEXT');
 addColumnIfMissing('beats', 'audio_duration REAL');
+addColumnIfMissing('projects', 'voice_id TEXT');
+addColumnIfMissing('projects', "video_style TEXT NOT NULL DEFAULT 'kenburns'");
+addColumnIfMissing('beats', 'clip_path TEXT');
 
 module.exports = db;

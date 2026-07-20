@@ -69,17 +69,69 @@ function escapeDrawtextValue(text) {
     .replace(/%/g, '\\%');
 }
 
-async function buildSegment(imagePath, audioPath, duration, caption, outPath) {
+const KENBURNS_FPS = 25;
+const KENBURNS_MAX_ZOOM = 1.12;
+
+// Ken Burns pan/zoom on the still image, computed per-beat since the zoom
+// speed must reach KENBURNS_MAX_ZOOM exactly at the segment's own duration
+// (durations vary beat to beat, driven by each beat's narration length).
+// Alternates pan direction (left/right drift) by beat index so consecutive
+// beats don't all move identically.
+function kenBurnsFilter(duration, beatIndex) {
+  const frames = Math.max(1, Math.round(duration * KENBURNS_FPS));
+  const zoomIncrement = (KENBURNS_MAX_ZOOM - 1) / frames;
+  const panRight = beatIndex % 2 === 0;
+  const panPx = 30;
+  const xExpr = panRight
+    ? `iw/2-(iw/zoom/2)+(on/${frames})*${panPx}`
+    : `iw/2-(iw/zoom/2)-(on/${frames})*${panPx}`;
+  return (
+    `scale=${VIDEO_WIDTH * 2}:${VIDEO_HEIGHT * 2}:force_original_aspect_ratio=increase,` +
+    `crop=${VIDEO_WIDTH * 2}:${VIDEO_HEIGHT * 2},` +
+    `zoompan=z='min(zoom+${zoomIncrement},${KENBURNS_MAX_ZOOM})':x='${xExpr}':y='ih/2-(ih/zoom/2)':` +
+    `d=${frames}:s=${VIDEO_WIDTH}x${VIDEO_HEIGHT}:fps=${KENBURNS_FPS}`
+  );
+}
+
+function captionFilter(caption) {
   const captionValue = escapeDrawtextValue(wrapCaption(caption));
-  const vf =
-    `scale=${VIDEO_WIDTH}:${VIDEO_HEIGHT}:force_original_aspect_ratio=increase,` +
-    `crop=${VIDEO_WIDTH}:${VIDEO_HEIGHT},` +
+  return (
     `drawtext=fontfile='${CAPTION_FONT}':text='${captionValue}':fontcolor=white:fontsize=42:` +
-    `line_spacing=8:box=1:boxcolor=black@0.55:boxborderw=18:x=(w-text_w)/2:y=h-text_h-110`;
+    `line_spacing=8:box=1:boxcolor=black@0.55:boxborderw=18:x=(w-text_w)/2:y=h-text_h-110`
+  );
+}
+
+async function buildSegment(imagePath, audioPath, duration, caption, outPath, beatIndex) {
+  const vf = `${kenBurnsFilter(duration, beatIndex)},${captionFilter(caption)}`;
 
   await run(FFMPEG, [
     '-y',
     '-loop', '1', '-i', imagePath,
+    '-i', audioPath,
+    '-t', String(duration),
+    '-vf', vf,
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', '128k',
+    '-shortest',
+    outPath
+  ]);
+}
+
+// buildAiVideoSegment — same output contract as buildSegment (image + audio
+// + caption -> one 720x1280 MP4 segment), but the source is an AI-generated
+// clip instead of a still. The clip's own duration rarely matches the beat's
+// narration exactly, so it's looped (-stream_loop -1) and then cut to the
+// audio's exact duration with -t, regardless of whether the clip is shorter
+// or longer than needed.
+async function buildAiVideoSegment(clipPath, audioPath, duration, caption, outPath) {
+  const vf =
+    `scale=${VIDEO_WIDTH}:${VIDEO_HEIGHT}:force_original_aspect_ratio=increase,` +
+    `crop=${VIDEO_WIDTH}:${VIDEO_HEIGHT},` +
+    `${captionFilter(caption)}`;
+
+  await run(FFMPEG, [
+    '-y',
+    '-stream_loop', '-1', '-i', clipPath,
     '-i', audioPath,
     '-t', String(duration),
     '-vf', vf,
@@ -101,16 +153,21 @@ async function concatSegments(segmentPaths, outPath) {
   }
 }
 
-// assembleVideo(projectId, beats) -> absolute path of the final MP4.
-// Each beat must already have imagePath + audioPath (absolute disk paths).
-async function assembleVideo(projectId, beats) {
+// assembleVideo(projectId, beats, style) -> absolute path of the final MP4.
+// Each beat must already have imagePath + audioPath (absolute disk paths);
+// when style is 'ai_video', each beat must also have clipAbsolutePath.
+async function assembleVideo(projectId, beats, style = 'kenburns') {
   const workDir = projectDir(projectId);
   const segmentPaths = [];
 
   for (const beat of beats) {
     const duration = await probeDuration(beat.audioAbsolutePath);
     const segmentPath = path.join(workDir, `segment-${beat.orden}.mp4`);
-    await buildSegment(beat.imageAbsolutePath, beat.audioAbsolutePath, duration, beat.texto, segmentPath);
+    if (style === 'ai_video' && beat.clipAbsolutePath) {
+      await buildAiVideoSegment(beat.clipAbsolutePath, beat.audioAbsolutePath, duration, beat.texto, segmentPath);
+    } else {
+      await buildSegment(beat.imageAbsolutePath, beat.audioAbsolutePath, duration, beat.texto, segmentPath, beat.orden);
+    }
     segmentPaths.push(segmentPath);
   }
 

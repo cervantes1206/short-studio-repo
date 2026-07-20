@@ -1,11 +1,13 @@
+const fs = require('fs');
 const express = require('express');
 const db = require('../db');
 const { callNvidia } = require('../providers/llm');
 const { generateImage } = require('../providers/image');
-const { generateSpeech } = require('../providers/tts');
+const { generateSpeech, listVoices } = require('../providers/tts');
+const { generateClip } = require('../providers/video');
 const { assembleVideo, probeDuration } = require('../providers/assembly');
 const { buildScriptPrompt } = require('../director/prompt');
-const { saveImage, saveAudio, absolutePathFromPublic } = require('../storage');
+const { saveImage, saveAudio, saveClip, absolutePathFromPublic } = require('../storage');
 
 const router = express.Router();
 
@@ -41,6 +43,8 @@ function serializeProject(row) {
     checklist: JSON.parse(row.checklist || '{}'),
     iaGenerativa: !!row.ia_generativa,
     videoPath: row.video_path,
+    voiceId: row.voice_id,
+    videoStyle: row.video_style || 'kenburns',
     titleForList: (JSON.parse(row.titulos || '[]'))[row.titulo_seleccionado] || row.tema || 'Short sin título'
   };
 }
@@ -148,6 +152,7 @@ router.patch('/:id', (req, res) => {
       hook = @hook, titulos = @titulos, titulo_seleccionado = @tituloSeleccionado,
       descripcion = @descripcion, hashtags = @hashtags, miniatura_texto = @miniaturaTexto,
       stage = @stage, checklist = @checklist, ia_generativa = @iaGenerativa,
+      voice_id = @voiceId, video_style = @videoStyle,
       updated_at = datetime('now')
     WHERE id = @id
   `).run({
@@ -160,7 +165,9 @@ router.patch('/:id', (req, res) => {
     miniaturaTexto: body.miniaturaTexto ?? row.miniatura_texto,
     stage: body.stage ?? row.stage,
     checklist: JSON.stringify(body.checklist ?? JSON.parse(row.checklist || '{}')),
-    iaGenerativa: body.iaGenerativa != null ? (body.iaGenerativa ? 1 : 0) : row.ia_generativa
+    iaGenerativa: body.iaGenerativa != null ? (body.iaGenerativa ? 1 : 0) : row.ia_generativa,
+    voiceId: body.voiceId ?? row.voice_id,
+    videoStyle: body.videoStyle ?? row.video_style
   });
 
   if (body.beats) replaceBeats(row.id, body.beats);
@@ -182,7 +189,9 @@ router.post('/:id/images', async (req, res) => {
     return res.status(400).json({ error: 'Este proyecto todavía no tiene bloques de guion.' });
   }
 
-  const updateImagePath = db.prepare('UPDATE beats SET image_path = ? WHERE id = ?');
+  // Clears clip_path too: a cached fal.ai clip is rendered from the *old*
+  // image, so it goes stale the moment that beat's image is regenerated.
+  const updateImagePath = db.prepare('UPDATE beats SET image_path = ?, clip_path = NULL WHERE id = ?');
   const errors = [];
 
   for (const beat of beats) {
@@ -207,11 +216,49 @@ router.post('/:id/images', async (req, res) => {
   res.json({ ...project, imageErrors: errors });
 });
 
+// POST /api/projects/:id/beats/:orden/image — regenerate a single beat's
+// image, optionally overwriting its "visual" prompt first.
+router.post('/:id/beats/:orden/image', async (req, res) => {
+  const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Proyecto no encontrado' });
+
+  const beat = db
+    .prepare('SELECT id, visual FROM beats WHERE project_id = ? AND orden = ?')
+    .get(row.id, req.params.orden);
+  if (!beat) return res.status(404).json({ error: 'Bloque no encontrado' });
+
+  const visual = (req.body && req.body.visual != null ? req.body.visual : beat.visual || '').trim();
+  if (!visual) {
+    return res.status(400).json({ error: 'Este bloque no tiene una descripción visual para generar la imagen.' });
+  }
+
+  try {
+    const buffer = await generateImage(visual);
+    const publicPath = saveImage(row.id, req.params.orden, buffer);
+    // clip_path is cleared too — see the /images route for why a stale cached clip can't survive an image regen.
+    db.prepare('UPDATE beats SET visual = ?, image_path = ?, clip_path = NULL WHERE id = ?').run(visual, publicPath, beat.id);
+    db.prepare("UPDATE projects SET updated_at = datetime('now') WHERE id = ?").run(row.id);
+
+    const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id);
+    res.json(serializeProject(updated));
+  } catch (e) {
+    res.status(502).json({ error: e.message || 'No se pudo generar la imagen.' });
+  }
+});
+
 // POST /api/projects/:id/voice — generate AI narration audio per beat, using
 // each beat's "texto" (the narration line) as the TTS input.
 router.post('/:id/voice', async (req, res) => {
-  const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+  let row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Proyecto no encontrado' });
+
+  // The frontend sends its currently-selected voice so a first-time default
+  // (never explicitly changed by the user) still gets persisted and used.
+  const requestedVoiceId = req.body && req.body.voiceId;
+  if (requestedVoiceId && requestedVoiceId !== row.voice_id) {
+    db.prepare('UPDATE projects SET voice_id = ? WHERE id = ?').run(requestedVoiceId, row.id);
+    row = db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id);
+  }
 
   const beats = db
     .prepare('SELECT id, orden, texto FROM beats WHERE project_id = ? ORDER BY orden ASC')
@@ -227,7 +274,7 @@ router.post('/:id/voice', async (req, res) => {
     const text = (beat.texto || '').trim();
     if (!text) continue;
     try {
-      const buffer = await generateSpeech(text);
+      const buffer = await generateSpeech(text, row.voice_id);
       const publicPath = saveAudio(row.id, beat.orden, buffer);
       const duration = await probeDuration(absolutePathFromPublic(publicPath));
       updateAudio.run(publicPath, duration, beat.id);
@@ -250,11 +297,26 @@ router.post('/:id/voice', async (req, res) => {
 // image + narration audio, with burned-in captions. Requires every beat to
 // already have both an image and narration audio generated.
 router.post('/:id/video', async (req, res) => {
-  const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+  let row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Proyecto no encontrado' });
 
+  const style = (req.body && req.body.style) || row.video_style || 'kenburns';
+  if (style !== 'kenburns' && style !== 'ai_video') {
+    return res.status(400).json({ error: `Estilo de video desconocido: ${style}` });
+  }
+  if (style !== row.video_style) {
+    db.prepare('UPDATE projects SET video_style = ? WHERE id = ?').run(style, row.id);
+    row = db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id);
+  }
+
+  if (style === 'ai_video' && !process.env.FAL_KEY) {
+    return res.status(400).json({
+      error: 'El modo "Video generado por IA" todavía no está configurado en este servidor (falta FAL_KEY en .env). Usa "Movimiento simple" mientras tanto.'
+    });
+  }
+
   const beats = db
-    .prepare('SELECT orden, texto, image_path, audio_path FROM beats WHERE project_id = ? ORDER BY orden ASC')
+    .prepare('SELECT id, orden, texto, visual, image_path, audio_path, clip_path FROM beats WHERE project_id = ? ORDER BY orden ASC')
     .all(row.id);
 
   const missing = beats.filter((b) => !b.image_path || !b.audio_path);
@@ -264,6 +326,29 @@ router.post('/:id/video', async (req, res) => {
     });
   }
 
+  if (style === 'ai_video') {
+    const updateClipPath = db.prepare('UPDATE beats SET clip_path = ? WHERE id = ?');
+    const clipErrors = [];
+    for (const beat of beats) {
+      if (beat.clip_path) continue; // cached from a previous run — fal.ai clips are paid, don't regenerate.
+      try {
+        const imageBuffer = fs.readFileSync(absolutePathFromPublic(beat.image_path));
+        const duration = await probeDuration(absolutePathFromPublic(beat.audio_path));
+        const clipBuffer = await generateClip(imageBuffer, beat.visual || beat.texto, duration);
+        const publicPath = saveClip(row.id, beat.orden, clipBuffer);
+        updateClipPath.run(publicPath, beat.id);
+        beat.clip_path = publicPath;
+      } catch (e) {
+        clipErrors.push(`Bloque ${beat.orden + 1}: ${e.message}`);
+      }
+    }
+    if (clipErrors.length > 0) {
+      return res.status(502).json({
+        error: 'No se pudieron generar todos los clips de video con IA: ' + clipErrors.join(' | ')
+      });
+    }
+  }
+
   try {
     const videoPublicPath = await assembleVideo(
       row.id,
@@ -271,8 +356,10 @@ router.post('/:id/video', async (req, res) => {
         orden: b.orden,
         texto: b.texto,
         imageAbsolutePath: absolutePathFromPublic(b.image_path),
-        audioAbsolutePath: absolutePathFromPublic(b.audio_path)
-      }))
+        audioAbsolutePath: absolutePathFromPublic(b.audio_path),
+        clipAbsolutePath: b.clip_path ? absolutePathFromPublic(b.clip_path) : null
+      })),
+      style
     );
 
     db.prepare("UPDATE projects SET video_path = ?, updated_at = datetime('now') WHERE id = ?").run(
