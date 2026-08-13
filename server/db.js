@@ -63,5 +63,9 @@ addColumnIfMissing('beats', 'audio_duration REAL');
 addColumnIfMissing('projects', 'voice_id TEXT');
 addColumnIfMissing('projects', "video_style TEXT NOT NULL DEFAULT 'kenburns'");
 addColumnIfMissing('beats', 'clip_path TEXT');
+addColumnIfMissing('projects', "visual_style TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('beats', "chat_history TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('beats', "direction TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('beats', 'direction_selected INTEGER NOT NULL DEFAULT 0');
 
 module.exports = db;

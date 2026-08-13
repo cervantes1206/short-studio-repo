@@ -28,7 +28,46 @@ const SCRIPT_SCHEMA = {
   additionalProperties: false
 };
 
-const DEFAULT_MODEL = 'deepseek-ai/deepseek-v4-pro';
+// DIRECTION_SCHEMA — one entry per beat (same order/count as the beats sent
+// in the prompt), each with a few genuinely distinct shot options a director
+// of photography would propose as coverage before rolling: framing, camera
+// movement, lighting, and the final English motion prompt ready for Kling.
+const DIRECTION_SCHEMA = {
+  type: 'object',
+  properties: {
+    beats: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          opciones: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                plano: { type: 'string', description: 'Tipo de encuadre (ej. primer plano, plano medio, cenital)' },
+                movimientoCamara: { type: 'string', description: 'Cómo se mueve la cámara durante el clip' },
+                iluminacion: { type: 'string', description: 'Mood de luz de la escena' },
+                motionPrompt: {
+                  type: 'string',
+                  description: 'Instrucción en inglés, densa y concreta, lista para un modelo de imagen-a-video'
+                }
+              },
+              required: ['plano', 'movimientoCamara', 'iluminacion', 'motionPrompt'],
+              additionalProperties: false
+            }
+          }
+        },
+        required: ['opciones'],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['beats'],
+  additionalProperties: false
+};
+
+const DEFAULT_MODEL = 'deepseek-ai/deepseek-v4-flash-0731';
 
 // NVIDIA's free-tier endpoints run on serverless GPU functions (NVCF) that cold-start —
 // the first call after idle time can 404/5xx even with a valid request. Retry a couple times.
@@ -48,7 +87,7 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function requestCompletion(apiKey, model, prompt) {
+async function requestCompletion(apiKey, model, messages, schema) {
   const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -62,9 +101,9 @@ async function requestCompletion(apiKey, model, prompt) {
           role: 'system',
           content:
             'Respondes ÚNICAMENTE con un objeto JSON válido (sin texto adicional, sin markdown) que cumpla exactamente este schema: ' +
-            JSON.stringify(SCRIPT_SCHEMA)
+            JSON.stringify(schema)
         },
-        { role: 'user', content: prompt }
+        ...messages
       ],
       temperature: 0.7,
       top_p: 0.9,
@@ -86,7 +125,13 @@ async function requestCompletion(apiKey, model, prompt) {
   return response.json();
 }
 
-async function callNvidia(prompt) {
+// callNvidiaJson(messages, schema) -> parsed JSON object matching schema.
+// Generic entry point — messages is the OpenAI-style [{role, content}] array
+// (the schema instruction is injected as the system message automatically),
+// so any feature that needs a JSON-shaped answer from the same free NVIDIA
+// model (script generation, chat-driven prompt refinement, etc.) can reuse
+// this instead of talking to the API directly.
+async function callNvidiaJson(messages, schema) {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) {
     throw new Error('Falta NVIDIA_API_KEY en el entorno del servidor (.env).');
@@ -96,7 +141,7 @@ async function callNvidia(prompt) {
   let data;
   for (let attempt = 0; ; attempt++) {
     try {
-      data = await requestCompletion(apiKey, model, prompt);
+      data = await requestCompletion(apiKey, model, messages, schema);
       break;
     } catch (e) {
       const canRetry = COLD_START_STATUSES.has(e.status) && attempt < RETRY_DELAYS_MS.length;
@@ -110,4 +155,8 @@ async function callNvidia(prompt) {
   return extractJson(content);
 }
 
-module.exports = { callNvidia, SCRIPT_SCHEMA };
+async function callNvidia(prompt) {
+  return callNvidiaJson([{ role: 'user', content: prompt }], SCRIPT_SCHEMA);
+}
+
+module.exports = { callNvidia, callNvidiaJson, SCRIPT_SCHEMA, DIRECTION_SCHEMA };

@@ -1,19 +1,35 @@
 const fs = require('fs');
 const express = require('express');
+const multer = require('multer');
 const db = require('../db');
-const { callNvidia } = require('../providers/llm');
+const { callNvidia, callNvidiaJson, DIRECTION_SCHEMA } = require('../providers/llm');
 const { generateImage } = require('../providers/image');
 const { generateSpeech, listVoices } = require('../providers/tts');
 const { generateClip } = require('../providers/video');
+const { extractPdfText } = require('../providers/pdf');
 const { assembleVideo, probeDuration } = require('../providers/assembly');
-const { buildScriptPrompt } = require('../director/prompt');
+const { buildScriptPrompt, buildDirectionPrompt } = require('../director/prompt');
+const { buildImageChatMessages, IMAGE_CHAT_SCHEMA } = require('../director/imageChat');
 const { saveImage, saveAudio, saveClip, absolutePathFromPublic } = require('../storage');
 
 const router = express.Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+
+// composeImagePrompt(styleContext, visual) — prepends the project-level
+// "estilo visual" (character/palette/aesthetic notes) to a beat's own visual
+// note, so every image generated for the short (bulk, per-beat regen, or via
+// chat) stays consistent. The beat's stored `visual` never includes the
+// style itself — only the final prompt sent to the image provider does.
+function composeImagePrompt(styleContext, visual) {
+  const style = (styleContext || '').trim();
+  const beatVisual = (visual || '').trim();
+  if (!style) return beatVisual;
+  return `${style}. ${beatVisual}`;
+}
 
 function loadBeats(projectId) {
   return db
-    .prepare('SELECT orden, tiempo, texto, visual, image_path, audio_path, audio_duration FROM beats WHERE project_id = ? ORDER BY orden ASC')
+    .prepare('SELECT orden, tiempo, texto, visual, image_path, audio_path, audio_duration, chat_history, direction, direction_selected FROM beats WHERE project_id = ? ORDER BY orden ASC')
     .all(projectId)
     .map((b) => ({
       tiempo: b.tiempo,
@@ -21,7 +37,10 @@ function loadBeats(projectId) {
       visual: b.visual,
       imagePath: b.image_path,
       audioPath: b.audio_path,
-      audioDuration: b.audio_duration
+      audioDuration: b.audio_duration,
+      chatHistory: JSON.parse(b.chat_history || '[]'),
+      direction: JSON.parse(b.direction || '[]'),
+      directionSelected: b.direction_selected
     }));
 }
 
@@ -45,6 +64,7 @@ function serializeProject(row) {
     videoPath: row.video_path,
     voiceId: row.voice_id,
     videoStyle: row.video_style || 'kenburns',
+    visualStyle: row.visual_style || '',
     titleForList: (JSON.parse(row.titulos || '[]'))[row.titulo_seleccionado] || row.tema || 'Short sin título'
   };
 }
@@ -59,19 +79,51 @@ function replaceBeats(projectId, beats) {
   });
 }
 
+// upsertBeats — used by PATCH /:id (saving script-text edits from stage 2),
+// as opposed to replaceBeats above which is only for brand-new scripts.
+// Updates tiempo/texto/visual on existing rows by orden instead of
+// delete+reinsert, so it doesn't wipe image_path/audio_path/clip_path/
+// direction/chat_history that were generated for those beats. Falls back to
+// a full replace only if the beat count itself changed, since there's no
+// stable id to match rows against in that case.
+function upsertBeats(projectId, beats) {
+  const existingCount = db.prepare('SELECT COUNT(*) AS n FROM beats WHERE project_id = ?').get(projectId).n;
+  if (existingCount !== (beats || []).length) {
+    replaceBeats(projectId, beats);
+    return;
+  }
+  const update = db.prepare('UPDATE beats SET tiempo = ?, texto = ?, visual = ? WHERE project_id = ? AND orden = ?');
+  (beats || []).forEach((b, i) => {
+    update.run(b.tiempo || '', b.texto || '', b.visual || '', projectId, i);
+  });
+}
+
 // POST /api/projects — create a project and run the script-generation job.
-router.post('/', async (req, res) => {
+// Always multipart/form-data (even without a PDF) so the frontend has one
+// consistent request shape; the optional "pdf" file is used as extra source
+// material for the script prompt.
+router.post('/', upload.single('pdf'), async (req, res) => {
   const { tema, tono, duracion, audiencia } = req.body || {};
   const temaTrimmed = (tema || '').trim();
   if (!temaTrimmed) {
     return res.status(400).json({ error: 'Escribe un tema antes de generar.' });
   }
 
+  let fuente = '';
+  if (req.file) {
+    try {
+      fuente = await extractPdfText(req.file.buffer);
+    } catch (e) {
+      return res.status(400).json({ error: 'No se pudo leer el PDF: ' + (e.message || e) });
+    }
+  }
+
   const params = {
     tema: temaTrimmed,
     tono: tono || 'Cercano y directo',
     duracion: duracion || '30 segundos',
-    audiencia: (audiencia || '').trim()
+    audiencia: (audiencia || '').trim(),
+    fuente
   };
 
   const insertProject = db.prepare(`
@@ -152,7 +204,7 @@ router.patch('/:id', (req, res) => {
       hook = @hook, titulos = @titulos, titulo_seleccionado = @tituloSeleccionado,
       descripcion = @descripcion, hashtags = @hashtags, miniatura_texto = @miniaturaTexto,
       stage = @stage, checklist = @checklist, ia_generativa = @iaGenerativa,
-      voice_id = @voiceId, video_style = @videoStyle,
+      voice_id = @voiceId, video_style = @videoStyle, visual_style = @visualStyle,
       updated_at = datetime('now')
     WHERE id = @id
   `).run({
@@ -167,10 +219,11 @@ router.patch('/:id', (req, res) => {
     checklist: JSON.stringify(body.checklist ?? JSON.parse(row.checklist || '{}')),
     iaGenerativa: body.iaGenerativa != null ? (body.iaGenerativa ? 1 : 0) : row.ia_generativa,
     voiceId: body.voiceId ?? row.voice_id,
-    videoStyle: body.videoStyle ?? row.video_style
+    videoStyle: body.videoStyle ?? row.video_style,
+    visualStyle: body.visualStyle ?? row.visual_style
   });
 
-  if (body.beats) replaceBeats(row.id, body.beats);
+  if (body.beats) upsertBeats(row.id, body.beats);
 
   const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id);
   res.json(serializeProject(updated));
@@ -195,10 +248,10 @@ router.post('/:id/images', async (req, res) => {
   const errors = [];
 
   for (const beat of beats) {
-    const prompt = (beat.visual || '').trim();
-    if (!prompt) continue;
+    const visual = (beat.visual || '').trim();
+    if (!visual) continue;
     try {
-      const buffer = await generateImage(prompt);
+      const buffer = await generateImage(composeImagePrompt(row.visual_style, visual));
       const publicPath = saveImage(row.id, beat.orden, buffer);
       updateImagePath.run(publicPath, beat.id);
     } catch (e) {
@@ -233,7 +286,7 @@ router.post('/:id/beats/:orden/image', async (req, res) => {
   }
 
   try {
-    const buffer = await generateImage(visual);
+    const buffer = await generateImage(composeImagePrompt(row.visual_style, visual));
     const publicPath = saveImage(row.id, req.params.orden, buffer);
     // clip_path is cleared too — see the /images route for why a stale cached clip can't survive an image regen.
     db.prepare('UPDATE beats SET visual = ?, image_path = ?, clip_path = NULL WHERE id = ?').run(visual, publicPath, beat.id);
@@ -244,6 +297,121 @@ router.post('/:id/beats/:orden/image', async (req, res) => {
   } catch (e) {
     res.status(502).json({ error: e.message || 'No se pudo generar la imagen.' });
   }
+});
+
+// POST /api/projects/:id/beats/:orden/chat — refine a beat's image prompt by
+// chatting in natural language ("que la chaqueta sea roja"). There's no free
+// real image-editing API, so this rewrites the *text* prompt via the same
+// free NVIDIA model used for the script, then regenerates the image with it.
+router.post('/:id/beats/:orden/chat', async (req, res) => {
+  const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Proyecto no encontrado' });
+
+  const beat = db
+    .prepare('SELECT id, texto, visual, chat_history FROM beats WHERE project_id = ? AND orden = ?')
+    .get(row.id, req.params.orden);
+  if (!beat) return res.status(404).json({ error: 'Bloque no encontrado' });
+
+  const userMessage = ((req.body && req.body.message) || '').trim();
+  if (!userMessage) {
+    return res.status(400).json({ error: 'Escribe qué querés cambiar en la imagen.' });
+  }
+
+  const history = JSON.parse(beat.chat_history || '[]');
+
+  try {
+    const messages = buildImageChatMessages({
+      beatTexto: beat.texto,
+      currentVisual: beat.visual,
+      styleContext: row.visual_style,
+      history,
+      userMessage
+    });
+    const { reply, visualPrompt } = await callNvidiaJson(messages, IMAGE_CHAT_SCHEMA);
+
+    const updatedHistory = [
+      ...history,
+      { role: 'user', content: userMessage },
+      { role: 'assistant', content: reply }
+    ];
+
+    const buffer = await generateImage(composeImagePrompt(row.visual_style, visualPrompt));
+    const publicPath = saveImage(row.id, req.params.orden, buffer);
+
+    db.prepare('UPDATE beats SET visual = ?, image_path = ?, clip_path = NULL, chat_history = ? WHERE id = ?').run(
+      visualPrompt,
+      publicPath,
+      JSON.stringify(updatedHistory),
+      beat.id
+    );
+    db.prepare("UPDATE projects SET updated_at = datetime('now') WHERE id = ?").run(row.id);
+
+    const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id);
+    res.json({ ...serializeProject(updated), chatReply: reply });
+  } catch (e) {
+    res.status(502).json({ error: e.message || 'No se pudo procesar el chat de imagen.' });
+  }
+});
+
+// POST /api/projects/:id/direction — ask the AI to act as director of
+// photography and propose numOptions shot options (framing, camera movement,
+// lighting, motion prompt) per beat. Text-only NVIDIA call, no video is
+// generated here — see PATCH .../beats/:orden/direction to pick one, and
+// POST .../video (style=ai_video) which animates only the picked option.
+router.post('/:id/direction', async (req, res) => {
+  const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Proyecto no encontrado' });
+
+  const beats = db
+    .prepare('SELECT id, orden, tiempo, texto, visual FROM beats WHERE project_id = ? ORDER BY orden ASC')
+    .all(row.id);
+  if (beats.length === 0) {
+    return res.status(400).json({ error: 'Este proyecto todavía no tiene bloques de guion.' });
+  }
+
+  const numOptions = Math.max(2, Math.min(4, parseInt((req.body && req.body.numOptions) || 2, 10)));
+
+  try {
+    const prompt = buildDirectionPrompt(row, beats, numOptions);
+    const result = await callNvidiaJson([{ role: 'user', content: prompt }], DIRECTION_SCHEMA);
+    const proposals = result.beats || [];
+
+    const updateDirection = db.prepare('UPDATE beats SET direction = ?, direction_selected = 0 WHERE id = ?');
+    beats.forEach((beat, i) => {
+      const opciones = (proposals[i] && proposals[i].opciones) || [];
+      updateDirection.run(JSON.stringify(opciones), beat.id);
+    });
+
+    db.prepare("UPDATE projects SET updated_at = datetime('now') WHERE id = ?").run(row.id);
+    const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id);
+    res.json(serializeProject(updated));
+  } catch (e) {
+    res.status(502).json({ error: e.message || 'No se pudieron proponer los planos.' });
+  }
+});
+
+// PATCH /api/projects/:id/beats/:orden/direction — pick which proposed shot
+// option to animate for this beat (index into that beat's `direction` array).
+router.patch('/:id/beats/:orden/direction', (req, res) => {
+  const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Proyecto no encontrado' });
+
+  const beat = db
+    .prepare('SELECT id, direction FROM beats WHERE project_id = ? AND orden = ?')
+    .get(row.id, req.params.orden);
+  if (!beat) return res.status(404).json({ error: 'Bloque no encontrado' });
+
+  const options = JSON.parse(beat.direction || '[]');
+  const selected = parseInt((req.body && req.body.selected) ?? 0, 10);
+  if (!Number.isInteger(selected) || selected < 0 || selected >= options.length) {
+    return res.status(400).json({ error: 'Índice de opción de plano inválido.' });
+  }
+
+  db.prepare('UPDATE beats SET direction_selected = ? WHERE id = ?').run(selected, beat.id);
+  db.prepare("UPDATE projects SET updated_at = datetime('now') WHERE id = ?").run(row.id);
+
+  const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id);
+  res.json(serializeProject(updated));
 });
 
 // POST /api/projects/:id/voice — generate AI narration audio per beat, using
@@ -316,7 +484,7 @@ router.post('/:id/video', async (req, res) => {
   }
 
   const beats = db
-    .prepare('SELECT id, orden, texto, visual, image_path, audio_path, clip_path FROM beats WHERE project_id = ? ORDER BY orden ASC')
+    .prepare('SELECT id, orden, texto, visual, image_path, audio_path, clip_path, direction, direction_selected FROM beats WHERE project_id = ? ORDER BY orden ASC')
     .all(row.id);
 
   const missing = beats.filter((b) => !b.image_path || !b.audio_path);
@@ -334,7 +502,15 @@ router.post('/:id/video', async (req, res) => {
       try {
         const imageBuffer = fs.readFileSync(absolutePathFromPublic(beat.image_path));
         const duration = await probeDuration(absolutePathFromPublic(beat.audio_path));
-        const clipBuffer = await generateClip(imageBuffer, beat.visual || beat.texto, duration);
+        // Prefer the shot chosen in the "dirección" step (a director-crafted
+        // English motion prompt) over the raw visual note — falls back to the
+        // old behavior for beats where direction was never generated.
+        const directionOptions = JSON.parse(beat.direction || '[]');
+        const chosenShot = directionOptions[beat.direction_selected];
+        const motionPrompt = chosenShot
+          ? chosenShot.motionPrompt
+          : composeImagePrompt(row.visual_style, beat.visual || beat.texto);
+        const clipBuffer = await generateClip(imageBuffer, motionPrompt, duration);
         const publicPath = saveClip(row.id, beat.orden, clipBuffer);
         updateClipPath.run(publicPath, beat.id);
         beat.clip_path = publicPath;

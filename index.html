@@ -166,6 +166,25 @@
   .beat-image-row{display:flex;align-items:flex-end;gap:8px;margin-top:6px;}
   .beat-image-row .beat-image{margin-top:0;flex:1;}
 
+  .beat-direction{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px;}
+  .direction-opt{
+    display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;
+    background:var(--surface2);cursor:pointer;font-size:12px;
+  }
+  .direction-opt.sel{border-color:var(--rec);background:rgba(255,75,62,0.08);}
+  .direction-opt input{margin-top:2px;}
+
+  .beat-chat{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px;}
+  .beat-chat-log{display:flex;flex-direction:column;gap:4px;margin-bottom:6px;max-height:140px;overflow-y:auto;}
+  .chat-msg{font-size:11.5px;padding:5px 8px;border-radius:8px;max-width:90%;line-height:1.35;}
+  .chat-msg.user{align-self:flex-end;background:var(--surface2);border:1px solid var(--line);}
+  .chat-msg.assistant{align-self:flex-start;background:rgba(242,183,5,0.08);border:1px solid rgba(242,183,5,0.3);color:var(--amber);}
+  .beat-chat-row{display:flex;gap:6px;}
+  .beat-chat-row input{flex:1;margin-bottom:0;}
+
+  .style-row{display:flex;justify-content:space-between;align-items:center;}
+  .style-row label{margin-bottom:0;}
+
   .video-style-picker{display:flex;flex-direction:column;gap:6px;}
   .video-style-opt{display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;}
   .ai-video-note{font-size:11.5px;color:var(--amber);background:rgba(242,183,5,0.08);border:1px solid rgba(242,183,5,0.3);border-radius:8px;padding:8px 10px;margin-top:2px;}
@@ -368,6 +387,9 @@
             <input type="text" id="audiencia" placeholder="Ej: dueños de plantas, 20-35 años">
           </div>
         </div>
+        <label>Info de referencia en PDF (opcional)</label>
+        <input type="file" id="temaPdf" accept="application/pdf">
+        <div class="desc" style="margin-top:4px;">Si subes un PDF, su texto se usa como fuente para escribir el gancho y los bloques del guion — no aparece citado, solo informa el contenido.</div>
         <div id="errorBox"></div>
         <button class="primary" id="generateBtn">Generar con IA</button>
       </div>
@@ -382,6 +404,12 @@
 
         <label>Elige el título</label>
         <div class="titulos-opciones" id="titulosOpciones"></div>
+
+        <div class="style-row">
+          <label>Estilo visual del short (se aplica a todas las imágenes)</label>
+          <button class="ghost small" id="copyStyleBtn" type="button">📋 Copiar</button>
+        </div>
+        <textarea id="visualStyleField" rows="2" placeholder="Ej: ilustración vectorial plana, paleta cálida pastel; personaje: mujer joven, pelo castaño corto, chaqueta roja"></textarea>
 
         <label>Guion por bloques</label>
         <div id="beatsContainer"></div>
@@ -406,6 +434,10 @@
           <div class="ai-video-note" id="aiVideoNote" style="display:none;">
             Cada bloque se convierte en un clip de video real con IA (fal.ai) en vez de una imagen fija.
             Estimado: ~$2-3 por short y varios minutos de espera. Se cobra en tu propia cuenta de fal.ai.
+            <div style="margin-top:8px;">
+              <button class="ghost small" id="generateDirectionBtn" type="button">🎬 Proponer planos (dirección)</button>
+            </div>
+            <div id="directionErrorBox"></div>
           </div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
@@ -575,7 +607,7 @@ function newDraftObj(){
     hook:'', beats:[], titulos:[], tituloSeleccionado:0,
     descripcion:'', hashtags:[], miniaturaTexto:'',
     checklist:{chk1:false,chk2:false,chk3:false,chk4:false}, iaGenerativa:false,
-    stage:1, titleForList:'Short sin título', voiceId:null, videoStyle:'kenburns'
+    stage:1, titleForList:'Short sin título', voiceId:null, videoStyle:'kenburns', visualStyle:''
   };
 }
 
@@ -656,7 +688,7 @@ async function saveDraft(){
         tituloSeleccionado: draft.tituloSeleccionado, descripcion: draft.descripcion,
         hashtags: draft.hashtags, miniaturaTexto: draft.miniaturaTexto,
         stage: draft.stage, checklist: draft.checklist, iaGenerativa: draft.iaGenerativa,
-        voiceId: draft.voiceId, videoStyle: draft.videoStyle
+        voiceId: draft.voiceId, videoStyle: draft.videoStyle, visualStyle: draft.visualStyle
       })
     });
     renderDraftList();
@@ -710,6 +742,7 @@ function hydrateFormFromDraft(){
 
 function renderStage2(){
   document.getElementById('hookField').value = draft.hook || '';
+  document.getElementById('visualStyleField').value = draft.visualStyle || '';
   if(voicesList.length) populateVoiceSelect();
   const style = draft.videoStyle || 'kenburns';
   document.querySelectorAll('input[name="videoStyle"]').forEach(r=>{ r.checked = (r.value === style); });
@@ -741,6 +774,24 @@ function renderStage2(){
         <button class="ghost small" type="button" data-regen="${i}">🔄 ${b.imagePath?'Regenerar':'Generar'} imagen</button>
       </div>
       <div class="error-box" data-regen-error="${i}" style="display:none;"></div>
+      ${(b.direction||[]).length ? `
+      <div class="beat-direction">
+        ${(b.direction||[]).map((o,oi)=>`
+          <label class="direction-opt ${oi===(b.directionSelected||0)?'sel':''}" data-directionopt="${i}:${oi}">
+            <input type="radio" name="direction-${i}" ${oi===(b.directionSelected||0)?'checked':''}>
+            <span><b>${escapeHtml(o.plano||'')}</b> — ${escapeHtml(o.movimientoCamara||'')}. ${escapeHtml(o.iluminacion||'')}</span>
+          </label>
+        `).join('')}
+      </div>` : ''}
+      <div class="beat-chat">
+        <div class="beat-chat-log" data-chatlog="${i}">
+          ${(b.chatHistory||[]).map(m=>`<div class="chat-msg ${m.role==='user'?'user':'assistant'}">${escapeHtml(m.content)}</div>`).join('')}
+        </div>
+        <div class="beat-chat-row">
+          <input type="text" class="beat-chat-input" data-chatinput="${i}" placeholder="Pedile un cambio a la imagen (ej: que la chaqueta sea roja)...">
+          <button class="ghost small" type="button" data-chatsend="${i}">💬 Enviar</button>
+        </div>
+      </div>
     </div>
   `).join('');
   beatsEl.querySelectorAll('textarea').forEach(ta=>{
@@ -752,6 +803,21 @@ function renderStage2(){
   beatsEl.querySelectorAll('[data-regen]').forEach(btn=>{
     btn.addEventListener('click', ()=>regenerateBeatImage(parseInt(btn.dataset.regen)));
   });
+  beatsEl.querySelectorAll('.direction-opt').forEach(label=>{
+    label.addEventListener('click', ()=>{
+      const [i, oi] = label.dataset.directionopt.split(':').map(Number);
+      selectBeatDirection(i, oi);
+    });
+  });
+  beatsEl.querySelectorAll('[data-chatsend]').forEach(btn=>{
+    btn.addEventListener('click', ()=>sendBeatChat(parseInt(btn.dataset.chatsend)));
+  });
+  beatsEl.querySelectorAll('.beat-chat-input').forEach(inp=>{
+    inp.addEventListener('keydown', (e)=>{
+      if(e.key === 'Enter'){ e.preventDefault(); sendBeatChat(parseInt(inp.dataset.chatinput)); }
+    });
+  });
+  beatsEl.querySelectorAll('.beat-chat-log').forEach(log=>{ log.scrollTop = log.scrollHeight; });
 
   document.getElementById('descField').value = draft.descripcion || '';
   document.getElementById('hashtagsField').innerHTML = (draft.hashtags||[]).map(h=>`<span class="tag">#${escapeHtml(h.replace(/^#/,''))}</span>`).join('');
@@ -790,13 +856,17 @@ document.getElementById('generateBtn').addEventListener('click', async ()=>{
   const tono = document.getElementById('tono').value;
   const duracion = document.getElementById('duracion').value;
   const audiencia = document.getElementById('audiencia').value.trim();
+  const pdfFile = document.getElementById('temaPdf').files[0];
 
   try{
-    const response = await fetch('/api/projects', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tema, tono, duracion, audiencia })
-    });
+    const formData = new FormData();
+    formData.append('tema', tema);
+    formData.append('tono', tono);
+    formData.append('duracion', duracion);
+    formData.append('audiencia', audiencia);
+    if(pdfFile) formData.append('pdf', pdfFile);
+
+    const response = await fetch('/api/projects', { method: 'POST', body: formData });
     const result = await response.json();
     if(!response.ok) throw new Error(result.error || 'No se pudo generar el borrador.');
 
@@ -820,6 +890,19 @@ document.getElementById('hookField').addEventListener('input', (e)=>{
 });
 document.getElementById('descField').addEventListener('input', (e)=>{ draft.descripcion = e.target.value; });
 document.getElementById('miniaturaField').addEventListener('input', (e)=>{ draft.miniaturaTexto = e.target.value; });
+document.getElementById('visualStyleField').addEventListener('change', (e)=>{
+  draft.visualStyle = e.target.value;
+  saveDraft();
+});
+document.getElementById('copyStyleBtn').addEventListener('click', async ()=>{
+  const btn = document.getElementById('copyStyleBtn');
+  try{
+    await navigator.clipboard.writeText(document.getElementById('visualStyleField').value);
+    const original = btn.innerHTML;
+    btn.innerHTML = '✅ Copiado';
+    setTimeout(()=>{ btn.innerHTML = original; }, 1500);
+  }catch(e){ console.error('No se pudo copiar el estilo visual', e); }
+});
 
 document.getElementById('toValidateBtn').addEventListener('click', async ()=>{
   setStage(3);
@@ -838,6 +921,8 @@ document.getElementById('generateImagesBtn').addEventListener('click', async ()=
   const originalLabel = btn.innerHTML;
   btn.innerHTML = '<span class="spinner"></span> Generando imágenes... (1-2 minutos, una por una)';
   try{
+    draft.visualStyle = document.getElementById('visualStyleField').value;
+    await saveDraft(); // make sure the server has the latest "estilo visual" before generating
     const response = await fetch('/api/projects/'+draft.id+'/images', { method: 'POST' });
     const result = await response.json();
     if(!response.ok) throw new Error(result.error || 'No se pudieron generar las imágenes.');
@@ -868,6 +953,8 @@ async function regenerateBeatImage(i){
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Generando...';
   try{
+    draft.visualStyle = document.getElementById('visualStyleField').value;
+    await saveDraft(); // make sure the server has the latest "estilo visual" before generating
     const response = await fetch('/api/projects/'+draft.id+'/beats/'+i+'/image', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -883,6 +970,85 @@ async function regenerateBeatImage(i){
     errEl.style.display = 'block';
     errEl.innerHTML = escapeHtml(e.message);
     btn.disabled = false;
+    btn.innerHTML = originalLabel;
+  }
+}
+
+async function selectBeatDirection(i, oi){
+  if(!draft || !draft.id) return;
+  draft.beats[i].directionSelected = oi; // optimistic, avoids waiting on the round-trip
+  renderStage2();
+  try{
+    const response = await fetch('/api/projects/'+draft.id+'/beats/'+i+'/direction', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selected: oi })
+    });
+    const result = await response.json();
+    if(response.ok) draft.beats = result.beats || draft.beats;
+  }catch(e){ console.error('No se pudo guardar la selección de plano', e); }
+}
+
+document.getElementById('generateDirectionBtn').addEventListener('click', async ()=>{
+  const errEl = document.getElementById('directionErrorBox');
+  errEl.innerHTML = '';
+  if(!draft || !draft.id){
+    errEl.innerHTML = '<div class="error-box">Genera el guion primero.</div>';
+    return;
+  }
+  const btn = document.getElementById('generateDirectionBtn');
+  btn.disabled = true;
+  const originalLabel = btn.innerHTML;
+  btn.innerHTML = '<span class="spinner"></span> Proponiendo planos...';
+  try{
+    const response = await fetch('/api/projects/'+draft.id+'/direction', { method: 'POST' });
+    const result = await response.json();
+    if(!response.ok) throw new Error(result.error || 'No se pudieron proponer los planos.');
+    draft.beats = result.beats || draft.beats;
+    renderStage2();
+  }catch(e){
+    console.error(e);
+    errEl.innerHTML = '<div class="error-box">'+escapeHtml(e.message)+'</div>';
+  }finally{
+    btn.disabled = false;
+    btn.innerHTML = originalLabel;
+  }
+});
+
+async function sendBeatChat(i){
+  if(!draft || !draft.id) return;
+  const input = document.querySelector(`.beat-chat-input[data-chatinput="${i}"]`);
+  const message = input.value.trim();
+  if(!message) return;
+
+  const errEl = document.querySelector(`[data-regen-error="${i}"]`);
+  errEl.style.display = 'none';
+  errEl.innerHTML = '';
+
+  const btn = document.querySelector(`[data-chatsend="${i}"]`);
+  const originalLabel = btn.innerHTML;
+  btn.disabled = true;
+  input.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+  try{
+    draft.visualStyle = document.getElementById('visualStyleField').value;
+    await saveDraft(); // make sure the server has the latest "estilo visual" before generating
+    const response = await fetch('/api/projects/'+draft.id+'/beats/'+i+'/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message })
+    });
+    const result = await response.json();
+    if(!response.ok) throw new Error(result.error || 'No se pudo procesar el chat de imagen.');
+    draft.beats = result.beats || draft.beats;
+    renderStage2();
+    renderPhone();
+  }catch(e){
+    console.error(e);
+    errEl.style.display = 'block';
+    errEl.innerHTML = escapeHtml(e.message);
+    btn.disabled = false;
+    input.disabled = false;
     btn.innerHTML = originalLabel;
   }
 }
@@ -1108,7 +1274,7 @@ function renderPublishTargetInfo(){
   }
 }
 
-document.getElementById('connectChannelBtn').addEventListener('click', async ()=>{
+document.getElementById('connectChannelBtn').addEventListener('click', ()=>{
   const clientId = document.getElementById('clientIdInput').value.trim();
   const errEl = document.getElementById('connectError');
   errEl.innerHTML = '';
@@ -1120,7 +1286,10 @@ document.getElementById('connectChannelBtn').addEventListener('click', async ()=
     errEl.innerHTML = '<div class="error-box">Google Identity Services aún no cargó. Espera un segundo y vuelve a intentar.</div>';
     return;
   }
-  await window.storage.set(YT_CLIENTID_KEY, clientId);
+  // Fire-and-forget: requestAccessToken() below must run synchronously within
+  // this click handler, or the browser loses the "user gesture" tied to the
+  // click and silently blocks the Google OAuth popup (no window, no error).
+  window.storage.set(YT_CLIENTID_KEY, clientId).catch(e=>console.error('No se pudo guardar el Client ID', e));
 
   tokenClient = google.accounts.oauth2.initTokenClient({
     client_id: clientId,
