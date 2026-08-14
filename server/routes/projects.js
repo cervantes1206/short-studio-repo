@@ -3,13 +3,12 @@ const express = require('express');
 const multer = require('multer');
 const db = require('../db');
 const { callNvidia, callNvidiaJson, DIRECTION_SCHEMA } = require('../providers/llm');
-const { generateImage } = require('../providers/image');
+const { generateImage, editImage } = require('../providers/image');
 const { generateSpeech, listVoices } = require('../providers/tts');
 const { generateClip } = require('../providers/video');
 const { extractPdfText } = require('../providers/pdf');
 const { assembleVideo, probeDuration } = require('../providers/assembly');
 const { buildScriptPrompt, buildDirectionPrompt } = require('../director/prompt');
-const { buildImageChatMessages, IMAGE_CHAT_SCHEMA } = require('../director/imageChat');
 const { saveImage, saveAudio, saveClip, absolutePathFromPublic } = require('../storage');
 
 const router = express.Router();
@@ -299,16 +298,17 @@ router.post('/:id/beats/:orden/image', async (req, res) => {
   }
 });
 
-// POST /api/projects/:id/beats/:orden/chat — refine a beat's image prompt by
-// chatting in natural language ("que la chaqueta sea roja"). There's no free
-// real image-editing API, so this rewrites the *text* prompt via the same
-// free NVIDIA model used for the script, then regenerates the image with it.
+// POST /api/projects/:id/beats/:orden/chat — refine a beat's image by
+// chatting in natural language ("que la chaqueta sea roja"). Edits the
+// existing image in place via Gemini instead of rewriting the text prompt
+// and regenerating from scratch — the "visual" note is left untouched since
+// it's still an accurate scene description, only the pixels change.
 router.post('/:id/beats/:orden/chat', async (req, res) => {
   const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Proyecto no encontrado' });
 
   const beat = db
-    .prepare('SELECT id, texto, visual, chat_history FROM beats WHERE project_id = ? AND orden = ?')
+    .prepare('SELECT id, visual, image_path, chat_history FROM beats WHERE project_id = ? AND orden = ?')
     .get(row.id, req.params.orden);
   if (!beat) return res.status(404).json({ error: 'Bloque no encontrado' });
 
@@ -320,26 +320,24 @@ router.post('/:id/beats/:orden/chat', async (req, res) => {
   const history = JSON.parse(beat.chat_history || '[]');
 
   try {
-    const messages = buildImageChatMessages({
-      beatTexto: beat.texto,
-      currentVisual: beat.visual,
-      styleContext: row.visual_style,
-      history,
-      userMessage
-    });
-    const { reply, visualPrompt } = await callNvidiaJson(messages, IMAGE_CHAT_SCHEMA);
+    let buffer;
+    let reply;
+    if (beat.image_path) {
+      const currentImage = fs.readFileSync(absolutePathFromPublic(beat.image_path));
+      ({ buffer, reply } = await editImage(currentImage, userMessage));
+    } else {
+      buffer = await generateImage(composeImagePrompt(row.visual_style, `${beat.visual || ''}. ${userMessage}`));
+      reply = 'Imagen generada.';
+    }
+    const publicPath = saveImage(row.id, req.params.orden, buffer);
 
     const updatedHistory = [
       ...history,
       { role: 'user', content: userMessage },
-      { role: 'assistant', content: reply }
+      { role: 'assistant', content: reply || 'Listo.' }
     ];
 
-    const buffer = await generateImage(composeImagePrompt(row.visual_style, visualPrompt));
-    const publicPath = saveImage(row.id, req.params.orden, buffer);
-
-    db.prepare('UPDATE beats SET visual = ?, image_path = ?, clip_path = NULL, chat_history = ? WHERE id = ?').run(
-      visualPrompt,
+    db.prepare('UPDATE beats SET image_path = ?, clip_path = NULL, chat_history = ? WHERE id = ?').run(
       publicPath,
       JSON.stringify(updatedHistory),
       beat.id

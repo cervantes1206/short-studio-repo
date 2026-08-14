@@ -7,7 +7,7 @@ No es un bot de publicación automática. Cada video pasa por un checklist que m
 ## Qué hace
 
 1. **Generar** — describes el tema, tono, duración y audiencia; el backend le pide a un modelo de IA (vía la API gratuita de NVIDIA) que genere gancho, guion por bloques, opciones de título, descripción, hashtags y texto de miniatura.
-2. **Revisar** — todos los campos quedan editables. El contenido generado es un punto de partida, no una versión final. Desde aquí también puedes: generar (o regenerar, bloque por bloque, editando su descripción visual) una imagen relacionada por bloque (gratis, vía Pollinations.ai); elegir la voz narradora de tu propia cuenta de ElevenLabs y generar la narración; y armar el short completo (imágenes con movimiento tipo Ken Burns + voz + subtítulos incrustados, o —opcionalmente— video generado por IA por bloque) con ffmpeg, para verlo antes de publicarlo.
+2. **Revisar** — todos los campos quedan editables. El contenido generado es un punto de partida, no una versión final. Desde aquí también puedes: generar (o regenerar/editar, bloque por bloque) una imagen relacionada por bloque vía Gemini ("Nano Banana"); elegir la voz narradora de tu propia cuenta de ElevenLabs y generar la narración; y armar el short completo (imágenes con movimiento tipo Ken Burns + voz + subtítulos incrustados, o —opcionalmente— video generado por IA por bloque) con ffmpeg, para verlo antes de publicarlo.
 3. **Validar** — un checklist manual (guion revisado, sin derechos de autor, sin clickbait, cumple normas de YouTube) más un interruptor para declarar contenido sintético/alterado por IA.
 4. **Exportar / Publicar** — copia los campos para subirlos tú mismo en YouTube Studio, o conecta tu canal y publica directamente desde la interfaz, con visibilidad privada por defecto y confirmación antes de cada subida.
 
@@ -49,16 +49,16 @@ La generación de guiones usa la [API gratuita de NVIDIA](https://build.nvidia.c
 
 > Nota sobre velocidad: los modelos gratuitos corren en funciones serverless que "duermen" cuando no se usan. La primera generación después de un rato inactivo puede tardar bastante (se vieron casos de +30s) mientras la función arranca — el backend reintenta automáticamente esos fallos iniciales. Generaciones seguidas son mucho más rápidas.
 
-### Generación de imágenes vía Pollinations.ai (gratis, sin cuenta)
+### Generación de imágenes vía Gemini 2.5 Flash Image / "Nano Banana" (con costo)
 
-Cada bloque del guion trae una nota de "qué mostrar en pantalla" — el botón **"Generar imágenes relacionadas"** (paso 02, Revisar) le pasa esa nota a [Pollinations.ai](https://pollinations.ai) para generar una imagen por bloque. No necesita clave de API ni cuenta.
+Cada bloque del guion trae una nota de "qué mostrar en pantalla" — el botón **"Generar imágenes relacionadas"** (paso 02, Revisar) le pasa esa nota a Gemini para generar una imagen por bloque. Necesita `GEMINI_API_KEY` en `.env` ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)) **con facturación habilitada en el proyecto** — el modelo de imagen no tiene tier gratuito (a diferencia de los modelos de texto de Gemini); sin facturación, la API responde 429 con cuota 0.
 
-- `POLLINATIONS_MODEL` en `.env` controla el modelo de imagen (por defecto `flux`). No hace falta tocarlo salvo que quieras probar otro (`turbo`, `stable-diffusion`, etc.).
-- El servicio anónimo limita a **una petición cada 15 segundos aproximadamente** — generar las imágenes de un short de 4-6 bloques toma 1-2 minutos. El backend ya espacia las peticiones automáticamente, no hace falta hacer nada.
-- Las imágenes gratuitas pueden traer una marca de agua pequeña — si eso te molesta para el resultado final, esta es la primera pieza candidata a cambiar por un proveedor de pago (ver `server/providers/image.js`, tiene la misma interfaz intercambiable que `llm.js`).
+- `GEMINI_IMAGE_MODEL` en `.env` controla el modelo (por defecto `gemini-2.5-flash-image`).
+- El chat de imagen por bloque ("Pedile un cambio a la imagen...") usa el mismo modelo para **edición real** de la imagen existente (no reescribe el prompt y regenera desde cero) — le manda la imagen actual + la instrucción, y Gemini devuelve la misma composición con el cambio pedido.
 - Las imágenes se guardan en `server/storage/<id-del-proyecto>/` (no se suben al repo — están en `.gitignore`).
+- Antes se usaba Pollinations.ai (gratis, sin cuenta, sin edición real) — sigue siendo una alternativa válida si preferís no pagar; ver el historial de `server/providers/image.js`.
 
-> Nota importante ya aprendida en este proyecto: los modelos de imagen que aparecen en el catálogo de build.nvidia.com (FLUX, Stable Diffusion, Qwen-Image) **no tienen versión gratuita alojada** — solo existen como contenedor Docker que corres tú mismo en tu propia GPU. Por eso esta app usa Pollinations para imágenes y NVIDIA solo para texto.
+> Nota importante ya aprendida en este proyecto: los modelos de imagen que aparecen en el catálogo de build.nvidia.com (FLUX, Stable Diffusion, Qwen-Image) **no tienen versión gratuita alojada** — solo existen como contenedor Docker que corres tú mismo en tu propia GPU. Por eso esta app usa NVIDIA solo para texto.
 
 Cada bloque tiene su propio botón **"Regenerar imagen"** (o "Generar imagen" si todavía no tiene una) — puedes editar el texto de la descripción visual de ese bloque antes de regenerar, sin tocar los demás bloques ni volver a generar todo el short.
 
@@ -116,7 +116,7 @@ shorts-studio/
 │   ├── storage.js        # guarda imágenes, audios y el video final en server/storage/<id>/
 │   ├── routes/projects.js   # endpoints /api/projects (crear, listar, ver, editar, imágenes, voz, video)
 │   ├── providers/llm.js  # llamada a la API gratuita de NVIDIA (NIM) para el guion
-│   ├── providers/image.js  # llamada a Pollinations.ai para las imágenes por bloque
+│   ├── providers/image.js  # llamada a Gemini ("Nano Banana") para generar/editar imágenes por bloque
 │   ├── providers/tts.js   # llamada a ElevenLabs para la narración con voz IA por bloque
 │   ├── providers/assembly.js  # ensamblado ffmpeg: imagen + audio + subtítulo incrustado por bloque → MP4 final
 │   └── director/prompt.js  # el prompt que define cómo la IA planea cada guion
