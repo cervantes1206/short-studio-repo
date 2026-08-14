@@ -247,6 +247,9 @@
   .chan-dot.on{background:var(--green);}
   #channelsBody{margin-top:16px;display:none;}
   #channelsBody.open{display:block;}
+  #researchBody{margin-top:16px;display:none;}
+  #researchBody.open{display:block;}
+  #researchLog{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;overflow-y:auto;white-space:pre-wrap;}
   .chan-list{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;}
   .chan-card{
     display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px 8px 8px;
@@ -325,6 +328,23 @@
       <div id="connectError"></div>
 
       <div class="chan-list" id="chanList"></div>
+    </div>
+  </div>
+
+  <div class="panel" id="panelResearch">
+    <div class="toggle-row" id="researchToggle">
+      <h2 style="margin:0;"><span class="n">🔍</span> Agente de Investigación</h2>
+      <div class="status"><span style="opacity:0.5;">▾</span></div>
+    </div>
+    <div id="researchBody">
+      <div class="desc" style="margin-top:14px;">Investiga tendencias reales (con búsqueda web) y te propone temas de video con justificación — antes de escribir el guion.</div>
+      <div class="beat-chat-log" id="researchLog" style="max-height:320px;"></div>
+      <div class="beat-chat-row">
+        <input type="text" id="researchInput" placeholder="Ej: dame ideas de temas de cocina saludable para monetizar...">
+        <button class="ghost small" id="researchSendBtn" type="button">💬 Enviar</button>
+      </div>
+      <div id="researchErrorBox"></div>
+      <button class="ghost small" id="researchResetBtn" type="button" style="margin-top:8px;">🗑️ Empezar de nuevo</button>
     </div>
   </div>
 
@@ -1205,6 +1225,74 @@ document.getElementById('originDisplay').innerText = window.location.origin;
 
 document.getElementById('channelsToggle').addEventListener('click', ()=>{
   document.getElementById('channelsBody').classList.toggle('open');
+});
+
+// ---- Agente de Investigación (chat con Claude + búsqueda web) ----
+document.getElementById('researchToggle').addEventListener('click', ()=>{
+  const body = document.getElementById('researchBody');
+  body.classList.toggle('open');
+  if(body.classList.contains('open')) loadResearchMessages();
+});
+
+function renderResearchLog(messages){
+  const log = document.getElementById('researchLog');
+  log.innerHTML = (messages||[]).map(m=>
+    `<div class="chat-msg ${m.role==='user'?'user':'assistant'}">${escapeHtml(m.content)}</div>`
+  ).join('');
+  log.scrollTop = log.scrollHeight;
+}
+
+async function loadResearchMessages(){
+  try{
+    const r = await fetch('/api/research/messages');
+    if(r.ok) renderResearchLog(await r.json());
+  }catch(e){ console.error('No se pudo cargar el chat de investigación', e); }
+}
+
+async function sendResearchMessage(){
+  const input = document.getElementById('researchInput');
+  const message = input.value.trim();
+  if(!message) return;
+
+  const errEl = document.getElementById('researchErrorBox');
+  errEl.innerHTML = '';
+  const btn = document.getElementById('researchSendBtn');
+  const originalLabel = btn.innerHTML;
+  btn.disabled = true;
+  input.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+
+  try{
+    const response = await fetch('/api/research/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message })
+    });
+    const result = await response.json();
+    if(!response.ok) throw new Error(result.error || 'No se pudo consultar al agente.');
+    input.value = '';
+    renderResearchLog(result.messages);
+  }catch(e){
+    console.error(e);
+    errEl.innerHTML = '<div class="error-box">'+escapeHtml(e.message)+'</div>';
+  }finally{
+    btn.disabled = false;
+    input.disabled = false;
+    btn.innerHTML = originalLabel;
+    input.focus();
+  }
+}
+
+document.getElementById('researchSendBtn').addEventListener('click', sendResearchMessage);
+document.getElementById('researchInput').addEventListener('keydown', (e)=>{
+  if(e.key === 'Enter'){ e.preventDefault(); sendResearchMessage(); }
+});
+document.getElementById('researchResetBtn').addEventListener('click', async ()=>{
+  if(!confirm('¿Empezar el chat de investigación de nuevo? Se borra el historial.')) return;
+  try{
+    await fetch('/api/research/reset', { method: 'POST' });
+    renderResearchLog([]);
+  }catch(e){ console.error('No se pudo reiniciar el chat de investigación', e); }
 });
 
 async function loadChannels(){

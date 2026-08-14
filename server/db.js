@@ -68,4 +68,15 @@ addColumnIfMissing('beats', "chat_history TEXT NOT NULL DEFAULT '[]'");
 addColumnIfMissing('beats', "direction TEXT NOT NULL DEFAULT '[]'");
 addColumnIfMissing('beats', 'direction_selected INTEGER NOT NULL DEFAULT 0');
 
+// Single global thread — this app is single-user/local, and research happens
+// before a project exists, so it isn't scoped to one.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS research_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+
 module.exports = db;
