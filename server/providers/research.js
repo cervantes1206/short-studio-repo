@@ -2,8 +2,24 @@
 // reusando la misma GEMINI_API_KEY que ya usás para imágenes (una cuenta
 // menos que administrar). Fetch crudo, mismo patrón que el resto de los
 // providers de este proyecto.
+//
+// Nota: se intentó una variante gratuita (NVIDIA + Custom Search JSON API)
+// para evitar el costo por token, pero la Custom Search API devolvía 403
+// ("this project does not have access") aun estando habilitada y recibiendo
+// las llamadas. Si algún día se destraba eso, es una alternativa válida.
 const MODEL = process.env.GEMINI_RESEARCH_MODEL || 'gemini-flash-latest';
 const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+const RETRY_DELAYS_MS = [2000, 4000, 8000];
+const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
+// Node's fetch has no default timeout — if Gemini accepts the connection and
+// then stalls (rather than promptly erroring), the request hangs forever and
+// the retry loop below never gets a chance to run. Force each attempt to
+// fail fast instead. Grounded answers legitimately take 20-35s.
+const REQUEST_TIMEOUT_MS = 45000;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 const SYSTEM_PROMPT = `Eres una estratega de crecimiento y monetización de YouTube. Tu trabajo es investigar temas reales (con la herramienta de búsqueda de Google, no de memoria) y proponerle al usuario opciones concretas de video para su canal.
 
@@ -64,22 +80,37 @@ async function sendResearchMessage(history, userMessage) {
     { role: 'user', parts: [{ text: userMessage }] }
   ];
 
-  const response = await fetch(`${ENDPOINT}?key=${apiKey()}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents,
-      system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      tools: [{ google_search: {} }]
-    })
-  });
-
-  if (!response.ok) {
+  let data;
+  for (let attempt = 0; ; attempt++) {
+    let response;
+    try {
+      response = await fetch(`${ENDPOINT}?key=${apiKey()}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents,
+          system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          tools: [{ google_search: {} }]
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      });
+    } catch (e) {
+      const timedOut = e.name === 'TimeoutError' || e.name === 'AbortError';
+      const canRetry = timedOut && attempt < RETRY_DELAYS_MS.length;
+      if (!canRetry) throw new Error(timedOut ? 'Gemini no respondió a tiempo (timeout).' : e.message);
+      await sleep(RETRY_DELAYS_MS[attempt]);
+      continue;
+    }
+    if (response.ok) {
+      data = await response.json();
+      break;
+    }
     const body = await response.text().catch(() => '');
-    throw new Error(`Gemini respondió ${response.status}: ${body}`);
+    const canRetry = RETRY_STATUSES.has(response.status) && attempt < RETRY_DELAYS_MS.length;
+    if (!canRetry) throw new Error(`Gemini respondió ${response.status}: ${body}`);
+    await sleep(RETRY_DELAYS_MS[attempt]);
   }
 
-  const data = await response.json();
   let reply = extractText(data);
   if (!reply) throw new Error('Gemini no devolvió una respuesta de texto.');
 

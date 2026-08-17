@@ -7,6 +7,12 @@ const MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
 const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
 const RETRY_DELAYS_MS = [2000, 4000, 8000];
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
+// Node's fetch has no default timeout — if Gemini accepts the connection and
+// then stalls (rather than promptly erroring), the request hangs forever and
+// the retry loop below never gets a chance to run. Force each attempt to
+// fail fast instead. Image generation legitimately takes 20-35s, so this is
+// generous, not aggressive.
+const REQUEST_TIMEOUT_MS = 60000;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -38,11 +44,21 @@ function extractText(data) {
 
 async function callGemini(parts) {
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch(`${ENDPOINT}?key=${apiKey()}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts }] })
-    });
+    let response;
+    try {
+      response = await fetch(`${ENDPOINT}?key=${apiKey()}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts }] }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      });
+    } catch (e) {
+      const timedOut = e.name === 'TimeoutError' || e.name === 'AbortError';
+      const canRetry = timedOut && attempt < RETRY_DELAYS_MS.length;
+      if (!canRetry) throw new Error(timedOut ? 'Gemini no respondió a tiempo (timeout).' : e.message);
+      await sleep(RETRY_DELAYS_MS[attempt]);
+      continue;
+    }
     if (response.ok) return response.json();
 
     const body = await response.text().catch(() => '');
