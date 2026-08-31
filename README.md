@@ -7,7 +7,7 @@ No es un bot de publicación automática. Cada video pasa por un checklist que m
 ## Qué hace
 
 1. **Generar** — describes el tema, tono, duración y audiencia; el backend le pide a un modelo de IA (vía la API gratuita de NVIDIA) que genere gancho, guion por bloques, opciones de título, descripción, hashtags y texto de miniatura.
-2. **Revisar** — todos los campos quedan editables. El contenido generado es un punto de partida, no una versión final. Desde aquí también puedes generar, para cada bloque del guion: una imagen relacionada (gratis, vía Pollinations.ai), la narración con voz IA (ElevenLabs), y finalmente armar el short completo (imágenes + voz + subtítulos incrustados) con ffmpeg para verlo antes de publicarlo.
+2. **Revisar** — todos los campos quedan editables. El contenido generado es un punto de partida, no una versión final. Desde aquí también puedes: generar (o regenerar/editar, bloque por bloque) una imagen relacionada por bloque vía Gemini ("Nano Banana"); elegir la voz narradora de tu propia cuenta de ElevenLabs y generar la narración; y armar el short completo (imágenes con movimiento tipo Ken Burns + voz + subtítulos incrustados, o —opcionalmente— video generado por IA por bloque) con ffmpeg, para verlo antes de publicarlo.
 3. **Validar** — un checklist manual (guion revisado, sin derechos de autor, sin clickbait, cumple normas de YouTube) más un interruptor para declarar contenido sintético/alterado por IA.
 4. **Exportar / Publicar** — copia los campos para subirlos tú mismo en YouTube Studio, o conecta tu canal y publica directamente desde la interfaz, con visibilidad privada por defecto y confirmación antes de cada subida.
 
@@ -49,16 +49,18 @@ La generación de guiones usa la [API gratuita de NVIDIA](https://build.nvidia.c
 
 > Nota sobre velocidad: los modelos gratuitos corren en funciones serverless que "duermen" cuando no se usan. La primera generación después de un rato inactivo puede tardar bastante (se vieron casos de +30s) mientras la función arranca — el backend reintenta automáticamente esos fallos iniciales. Generaciones seguidas son mucho más rápidas.
 
-### Generación de imágenes vía Pollinations.ai (gratis, sin cuenta)
+### Generación de imágenes vía Gemini 2.5 Flash Image / "Nano Banana" (con costo)
 
-Cada bloque del guion trae una nota de "qué mostrar en pantalla" — el botón **"Generar imágenes relacionadas"** (paso 02, Revisar) le pasa esa nota a [Pollinations.ai](https://pollinations.ai) para generar una imagen por bloque. No necesita clave de API ni cuenta.
+Cada bloque del guion trae una nota de "qué mostrar en pantalla" — el botón **"Generar imágenes relacionadas"** (paso 02, Revisar) le pasa esa nota a Gemini para generar una imagen por bloque. Necesita `GEMINI_API_KEY` en `.env` ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)) **con facturación habilitada en el proyecto** — el modelo de imagen no tiene tier gratuito (a diferencia de los modelos de texto de Gemini); sin facturación, la API responde 429 con cuota 0.
 
-- `POLLINATIONS_MODEL` en `.env` controla el modelo de imagen (por defecto `flux`). No hace falta tocarlo salvo que quieras probar otro (`turbo`, `stable-diffusion`, etc.).
-- El servicio anónimo limita a **una petición cada 15 segundos aproximadamente** — generar las imágenes de un short de 4-6 bloques toma 1-2 minutos. El backend ya espacia las peticiones automáticamente, no hace falta hacer nada.
-- Las imágenes gratuitas pueden traer una marca de agua pequeña — si eso te molesta para el resultado final, esta es la primera pieza candidata a cambiar por un proveedor de pago (ver `server/providers/image.js`, tiene la misma interfaz intercambiable que `llm.js`).
+- `GEMINI_IMAGE_MODEL` en `.env` controla el modelo (por defecto `gemini-2.5-flash-image`).
+- El chat de imagen por bloque ("Pedile un cambio a la imagen...") usa el mismo modelo para **edición real** de la imagen existente (no reescribe el prompt y regenera desde cero) — le manda la imagen actual + la instrucción, y Gemini devuelve la misma composición con el cambio pedido.
 - Las imágenes se guardan en `server/storage/<id-del-proyecto>/` (no se suben al repo — están en `.gitignore`).
+- Antes se usaba Pollinations.ai (gratis, sin cuenta, sin edición real) — sigue siendo una alternativa válida si preferís no pagar; ver el historial de `server/providers/image.js`.
 
-> Nota importante ya aprendida en este proyecto: los modelos de imagen que aparecen en el catálogo de build.nvidia.com (FLUX, Stable Diffusion, Qwen-Image) **no tienen versión gratuita alojada** — solo existen como contenedor Docker que corres tú mismo en tu propia GPU. Por eso esta app usa Pollinations para imágenes y NVIDIA solo para texto.
+> Nota importante ya aprendida en este proyecto: los modelos de imagen que aparecen en el catálogo de build.nvidia.com (FLUX, Stable Diffusion, Qwen-Image) **no tienen versión gratuita alojada** — solo existen como contenedor Docker que corres tú mismo en tu propia GPU. Por eso esta app usa NVIDIA solo para texto.
+
+Cada bloque tiene su propio botón **"Regenerar imagen"** (o "Generar imagen" si todavía no tiene una) — puedes editar el texto de la descripción visual de ese bloque antes de regenerar, sin tocar los demás bloques ni volver a generar todo el short.
 
 ### Narración con voz IA vía ElevenLabs
 
@@ -66,19 +68,38 @@ El botón **"Generar narración (voz IA)"** (paso 02, Revisar) genera un audio p
 
 1. Crea una cuenta gratuita en [elevenlabs.io](https://elevenlabs.io) (el plan gratuito incluye un límite mensual de caracteres, suficiente para probar).
 2. Copia tu API key desde el panel de tu cuenta y pégala en `ELEVENLABS_API_KEY` dentro de `.env`.
-3. `ELEVENLABS_VOICE_ID` controla qué voz se usa (por defecto una voz "premade" de la cuenta). Puedes cambiarla por el ID de cualquier otra voz de tu biblioteca de ElevenLabs.
-4. La duración real de cada audio (medida con `ffprobe`) se guarda junto al bloque — esa duración es la que luego define cuánto tiempo se muestra la imagen de ese bloque en el video final.
+3. El selector de voz junto al botón de narración carga en vivo (`GET /api/voices`) todas las voces de tu cuenta — elige una, y opcionalmente escucha su muestra con el botón "▶ Escuchar", antes de generar. Se guarda por short (no por bloque). `ELEVENLABS_VOICE_ID` en `.env` solo se usa como respaldo mientras un proyecto no tenga voz elegida.
+4. La duración real de cada audio (medida con `ffprobe`) se guarda junto al bloque — esa duración es la que luego define cuánto tiempo dura el video de ese bloque en el short final.
 
 ### Armar el video final vía ffmpeg
 
-El botón **"Armar y ver el short"** (paso 02, Revisar) junta, para cada bloque, su imagen + su audio narrado + su texto como subtítulo incrustado, y concatena todos los bloques en un solo MP4 vertical (720x1280) que se puede previsualizar ahí mismo antes de pasar a Validar/Publicar. Requiere que **todos** los bloques ya tengan imagen y narración generadas.
+El botón **"Armar y ver el short"** (paso 02, Revisar) junta, para cada bloque, su imagen (o clip) + su audio narrado + su texto como subtítulo incrustado, y concatena todos los bloques en un solo MP4 vertical (720x1280) que se puede previsualizar ahí mismo antes de pasar a Validar/Publicar. Requiere que **todos** los bloques ya tengan imagen y narración generadas.
 
-- Necesitas `ffmpeg`/`ffprobe` con soporte para el filtro `drawtext` (subtítulos incrustados). El `ffmpeg` normal de Homebrew (`brew install ffmpeg`) **no trae ese soporte** — instala la variante completa:
-  ```bash
-  brew install ffmpeg-full
-  ```
-- `FFMPEG_PATH` y `FFPROBE_PATH` en `.env` deben apuntar a los binarios de `ffmpeg-full` (por ejemplo `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg` y `.../ffprobe` en macOS con Homebrew Apple Silicon), porque `ffmpeg-full` es "keg-only" y no se agrega solo al PATH.
-- El video final se guarda en `server/storage/<id-del-proyecto>/short.mp4` (tampoco se sube al repo).
+Hay dos estilos de video, elegibles justo antes de este botón:
+
+- **🖼️ Movimiento simple (gratis, por defecto)** — Ken Burns: cada imagen fija hace un zoom/paneo lento con ffmpeg (sin costo extra, sin proveedor nuevo).
+- **🎬 Video generado por IA (opcional, con costo)** — cada bloque se convierte en un clip de video real vía fal.ai en vez de una imagen fija. Estimado real (verificado con la API de fal.ai): **~$0.084/segundo** con el modelo por defecto, es decir **~$2-3 por short** de 4 bloques — se cobra en tu propia cuenta de fal.ai, y tarda bastante más (varios minutos). Necesita `FAL_KEY` en `.env`; sin esa clave, elegir esta opción muestra un aviso claro en vez de fallar en silencio.
+
+Necesitas `ffmpeg`/`ffprobe` con soporte para el filtro `drawtext` (subtítulos incrustados) y `zoompan` (Ken Burns). El `ffmpeg` normal de Homebrew (`brew install ffmpeg`) **no trae soporte de texto** — instala la variante completa:
+```bash
+brew install ffmpeg-full
+```
+`FFMPEG_PATH` y `FFPROBE_PATH` en `.env` deben apuntar a los binarios de `ffmpeg-full` (por ejemplo `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg` y `.../ffprobe` en macOS con Homebrew Apple Silicon), porque `ffmpeg-full` es "keg-only" y no se agrega solo al PATH. El video final se guarda en `server/storage/<id-del-proyecto>/short.mp4` (tampoco se sube al repo).
+
+## Contenido diario católico (Evangelio + santo del día → 6 videos)
+
+El panel colapsable **"✝️ Contenido diario católico"** (arriba del paso 01) automatiza la rutina de un canal católico diario: subes dos PDF —el Evangelio del día y la biografía del santo del día— y de un solo click se generan **6 guiones**, cada uno como un proyecto normal:
+
+- **1 short** con el Evangelio del día.
+- **3 reflexiones sencillas** sobre ese mismo Evangelio, cada una con un ángulo distinto (vida personal, familia, trabajo) para que no salgan casi iguales.
+- **1 video largo** (8+ min) con la vida del santo del día.
+- **1 video largo** que combina Evangelio + santo, pensado para acumular horas de reproducción y calificar al Programa de Socios de YouTube.
+
+Cada PDF se usa como **fuente de referencia** para que la IA escriba el guion (igual que el campo "Info de referencia en PDF" del paso 01) — no se copia textual: la IA redacta gancho, beats con tiempo/narración/nota visual, títulos, descripción y hashtags a partir de ese contenido. Si tu PDF ya es un guion cerrado que quieres usar palabra por palabra sin que la IA lo reescriba, genera cada video por separado desde el paso 01 y pega el texto directamente en el guion por bloques (paso 02) en vez de usar este panel.
+
+Los 6 quedan en "Tus shorts" en stage 2 (Revisar) — desde ahí seguís el flujo normal de la app para cada uno: generar imágenes, narración y armar el video, y exportar/publicar. La generación es secuencial (no en paralelo) para no saturar el límite de 40 solicitudes/minuto de la API gratuita de NVIDIA; los 2 videos largos tardan bastante más que los shorts. Si algún guion falla (por ejemplo, un timeout de la IA), los demás igual se generan — el panel te muestra cuál falló y por qué, sin perder los que sí funcionaron.
+
+**TikTok:** por ahora no hay publicación automática a TikTok (eso necesita una app propia registrada en TikTok for Developers con acceso a la Content Posting API, aprobada por TikTok). El video final queda descargable como MP4 vertical desde cada proyecto — lo subes tú mismo a TikTok. Si en algún momento tienes esas credenciales, se puede agregar publicación directa igual que existe hoy para YouTube.
 
 ## Conectar tu canal de YouTube (opcional)
 
@@ -109,8 +130,9 @@ shorts-studio/
 │   ├── db.js             # conexión SQLite + creación de tablas (projects, beats, jobs)
 │   ├── storage.js        # guarda imágenes, audios y el video final en server/storage/<id>/
 │   ├── routes/projects.js   # endpoints /api/projects (crear, listar, ver, editar, imágenes, voz, video)
+│   ├── routes/daily.js   # endpoint /api/daily — pipeline de contenido diario católico (ver abajo)
 │   ├── providers/llm.js  # llamada a la API gratuita de NVIDIA (NIM) para el guion
-│   ├── providers/image.js  # llamada a Pollinations.ai para las imágenes por bloque
+│   ├── providers/image.js  # llamada a Gemini ("Nano Banana") para generar/editar imágenes por bloque
 │   ├── providers/tts.js   # llamada a ElevenLabs para la narración con voz IA por bloque
 │   ├── providers/assembly.js  # ensamblado ffmpeg: imagen + audio + subtítulo incrustado por bloque → MP4 final
 │   └── director/prompt.js  # el prompt que define cómo la IA planea cada guion

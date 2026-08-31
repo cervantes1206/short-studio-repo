@@ -24,6 +24,12 @@ function saveAudio(projectId, orden, buffer) {
   return `/storage/${projectId}/${filename}`;
 }
 
+function saveClip(projectId, orden, buffer) {
+  const filename = `beat-${orden}-clip.mp4`;
+  fs.writeFileSync(path.join(projectDir(projectId), filename), buffer);
+  return `/storage/${projectId}/${filename}`;
+}
+
 // Returns both the public URL path (for the frontend) and the absolute disk
 // path (ffmpeg needs a real filesystem path, not a URL).
 function videoPaths(projectId) {
@@ -39,4 +45,4 @@ function absolutePathFromPublic(publicPath) {
   return path.join(STORAGE_ROOT, publicPath.replace(/^\/storage\//, ''));
 }
 
-module.exports = { STORAGE_ROOT, saveImage, saveAudio, videoPaths, absolutePathFromPublic, projectDir };
+module.exports = { STORAGE_ROOT, saveImage, saveAudio, saveClip, videoPaths, absolutePathFromPublic, projectDir };

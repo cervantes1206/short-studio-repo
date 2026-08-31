@@ -139,6 +139,7 @@
     font-size:12.5px;cursor:pointer;
   }
   button.ghost:hover{border-color:var(--rec);}
+  button.ghost.small{padding:5px 10px;font-size:11px;}
   .spinner{width:13px;height:13px;border:2px solid rgba(255,255,255,0.35);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;}
   @keyframes spin{to{transform:rotate(360deg);}}
 
@@ -156,7 +157,41 @@
   .beat-head{display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-bottom:6px;}
   .beat textarea{margin-bottom:6px;}
   .beat .visual-tag{font-family:var(--font-mono);font-size:10.5px;color:var(--amber);}
+  .beat input.visual-input{
+    font-family:var(--font-mono);font-size:10.5px;color:var(--amber);background:transparent;border:1px solid transparent;
+    border-radius:4px;padding:2px 4px;width:100%;text-align:right;
+  }
+  .beat input.visual-input:hover, .beat input.visual-input:focus{border-color:var(--line);}
   .beat-image{width:100%;max-height:160px;object-fit:cover;border-radius:8px;margin-top:6px;display:block;}
+  .beat-image-row{display:flex;align-items:flex-end;gap:8px;margin-top:6px;}
+  .beat-image-row .beat-image{margin-top:0;flex:1;}
+
+  .seccion-head{
+    font-family:var(--font-mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;
+    color:var(--rec);border-top:1px solid var(--line);padding-top:12px;margin:16px 0 8px;
+  }
+  .beat-direction{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px;}
+  .direction-opt{
+    display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;
+    background:var(--surface2);cursor:pointer;font-size:12px;
+  }
+  .direction-opt.sel{border-color:var(--rec);background:rgba(255,75,62,0.08);}
+  .direction-opt input{margin-top:2px;}
+
+  .beat-chat{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px;}
+  .beat-chat-log{display:flex;flex-direction:column;gap:4px;margin-bottom:6px;max-height:140px;overflow-y:auto;}
+  .chat-msg{font-size:11.5px;padding:5px 8px;border-radius:8px;max-width:90%;line-height:1.35;}
+  .chat-msg.user{align-self:flex-end;background:var(--surface2);border:1px solid var(--line);}
+  .chat-msg.assistant{align-self:flex-start;background:rgba(242,183,5,0.08);border:1px solid rgba(242,183,5,0.3);color:var(--amber);}
+  .beat-chat-row{display:flex;gap:6px;}
+  .beat-chat-row input{flex:1;margin-bottom:0;}
+
+  .style-row{display:flex;justify-content:space-between;align-items:center;}
+  .style-row label{margin-bottom:0;}
+
+  .video-style-picker{display:flex;flex-direction:column;gap:6px;}
+  .video-style-opt{display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;}
+  .ai-video-note{font-size:11.5px;color:var(--amber);background:rgba(242,183,5,0.08);border:1px solid rgba(242,183,5,0.3);border-radius:8px;padding:8px 10px;margin-top:2px;}
 
   .hashtags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;}
   .tag{background:var(--surface2);border:1px solid var(--line);border-radius:20px;padding:5px 11px;font-size:12px;font-family:var(--font-mono);}
@@ -216,6 +251,18 @@
   .chan-dot.on{background:var(--green);}
   #channelsBody{margin-top:16px;display:none;}
   #channelsBody.open{display:block;}
+  #researchBody{margin-top:16px;display:none;}
+  #researchBody.open{display:block;}
+  #dailyBody{margin-top:16px;display:none;}
+  #dailyBody.open{display:block;}
+  .daily-result{
+    display:flex;justify-content:space-between;align-items:center;gap:10px;
+    background:var(--surface2);border:1px solid var(--line);border-radius:8px;
+    padding:9px 12px;font-size:12.5px;margin-bottom:8px;
+  }
+  .daily-result.err{border-color:var(--rec);color:#FFB3AC;}
+  .daily-result .t{color:var(--muted);}
+  #researchLog{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;overflow-y:auto;white-space:pre-wrap;}
   .chan-list{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;}
   .chan-card{
     display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px 8px 8px;
@@ -297,6 +344,78 @@
     </div>
   </div>
 
+  <div class="panel" id="panelResearch">
+    <div class="toggle-row" id="researchToggle">
+      <h2 style="margin:0;"><span class="n">🔍</span> Agente de Investigación</h2>
+      <div class="status"><span style="opacity:0.5;">▾</span></div>
+    </div>
+    <div id="researchBody">
+      <div class="desc" style="margin-top:14px;">Investiga tendencias reales (con búsqueda web) y te propone temas de video con justificación — antes de escribir el guion.</div>
+      <div class="beat-chat-log" id="researchLog" style="max-height:320px;"></div>
+      <div class="beat-chat-row">
+        <input type="text" id="researchInput" placeholder="Ej: dame ideas de temas de cocina saludable para monetizar...">
+        <button class="ghost small" id="researchSendBtn" type="button">💬 Enviar</button>
+      </div>
+      <div id="researchErrorBox"></div>
+      <button class="ghost small" id="researchResetBtn" type="button" style="margin-top:8px;">🗑️ Empezar de nuevo</button>
+    </div>
+  </div>
+
+  <div class="panel" id="panelDaily">
+    <div class="toggle-row" id="dailyToggle">
+      <h2 style="margin:0;"><span class="n">✝️</span> Contenido diario católico</h2>
+      <div class="status"><span style="opacity:0.5;">▾</span></div>
+    </div>
+    <div id="dailyBody">
+      <div class="desc" style="margin-top:14px;">
+        Sube el PDF del Evangelio del día y el PDF de la biografía del santo del día. Se generan de una vez
+        <b>6 guiones</b>: 1 short del Evangelio, 3 reflexiones sencillas (vida personal, familia y trabajo — mismo
+        Evangelio, ángulo distinto cada una), 1 video largo con la vida del santo y 1 video largo que combina
+        Evangelio + santo, pensado para acumular horas de reproducción y monetizar. Cada uno queda como un
+        borrador normal en "Tus shorts" — se revisa, se generan imágenes/voz/video y se exporta o publica igual
+        que cualquier otro. La publicación a TikTok todavía no es automática: descarga el video ya armado y
+        súbelo tú mismo.
+      </div>
+
+      <label>PDF del Evangelio del día</label>
+      <input type="file" id="dailyEvangelioPdf" accept="application/pdf">
+      <label style="margin-top:10px;">Referencia del Evangelio (opcional, ej. "Lucas 12,32-48")</label>
+      <input type="text" id="dailyEvangelioRef" placeholder="Ej: Lucas 12,32-48">
+
+      <label style="margin-top:16px;">PDF de la biografía del santo del día</label>
+      <input type="file" id="dailySantoPdf" accept="application/pdf">
+      <label style="margin-top:10px;">Nombre del santo (opcional, ej. "San Agustín")</label>
+      <input type="text" id="dailySantoNombre" placeholder="Ej: San Agustín">
+
+      <div class="row3" style="margin-top:16px;">
+        <div>
+          <label>Tono</label>
+          <select id="dailyTono">
+            <option>Cercano, cálido y espiritual</option>
+            <option>Catequético y educativo</option>
+            <option>Motivacional</option>
+          </select>
+        </div>
+        <div>
+          <label>Duración de los 2 videos largos</label>
+          <select id="dailyDuracionLarga">
+            <option>8 minutos</option>
+            <option selected>10 minutos</option>
+            <option>15 minutos</option>
+          </select>
+        </div>
+        <div>
+          <label>Audiencia</label>
+          <input type="text" id="dailyAudiencia" placeholder="Ej: católicos que buscan vivir su fe en el día a día">
+        </div>
+      </div>
+
+      <div id="dailyErrorBox"></div>
+      <button class="primary" id="dailyGenerateBtn" type="button">Generar contenido del día (6 videos)</button>
+      <div id="dailyResults" style="margin-top:14px;"></div>
+    </div>
+  </div>
+
   <div class="timeline">
     <div class="timeline-track"><div class="timeline-fill" id="timelineFill" style="width:0%"></div></div>
     <div class="timeline-stages">
@@ -330,7 +449,24 @@
       <div class="panel" id="panel1">
         <h2><span class="n">01</span> Generar borrador</h2>
         <div class="desc">Dale a la IA el tema y el tono. Devuelve un gancho, guion por bloques, opciones de título, descripción y hashtags — todo editable después.</div>
-        <label>Tema del short</label>
+        <label>Formato</label>
+        <div class="video-style-picker" style="margin-bottom:14px;">
+          <label class="video-style-opt">
+            <input type="radio" name="formato" value="short" checked>
+            <span>⚡ Short (~30-60s) — para generar tráfico al canal</span>
+          </label>
+          <label class="video-style-opt">
+            <input type="radio" name="formato" value="largo">
+            <span>🎬 Video largo (8+ min) — para acumular horas y monetizar</span>
+          </label>
+          <div class="ai-video-note" id="formatoLargoNote" style="display:none;">
+            Los Shorts casi no suman horas de reproducción. El Programa de Socios de YouTube pide
+            <b>4.000 horas + 1.000 suscriptores</b>, y eso se consigue con video largo.
+            Ojo: un video de 8 min se divide en muchos más bloques, así que generar todas las
+            imágenes y la narración tarda bastante más que un Short.
+          </div>
+        </div>
+        <label>Tema del video</label>
         <input type="text" id="tema" placeholder="Ej: 3 errores al regar cactus">
         <div class="row3">
           <div>
@@ -356,6 +492,9 @@
             <input type="text" id="audiencia" placeholder="Ej: dueños de plantas, 20-35 años">
           </div>
         </div>
+        <label>Info de referencia en PDF (opcional)</label>
+        <input type="file" id="temaPdf" accept="application/pdf">
+        <div class="desc" style="margin-top:4px;">Si subes un PDF, su texto se usa como fuente para escribir el gancho y los bloques del guion — no aparece citado, solo informa el contenido.</div>
         <div id="errorBox"></div>
         <button class="primary" id="generateBtn">Generar con IA</button>
       </div>
@@ -371,11 +510,42 @@
         <label>Elige el título</label>
         <div class="titulos-opciones" id="titulosOpciones"></div>
 
+        <div class="style-row">
+          <label>Estilo visual del short (se aplica a todas las imágenes)</label>
+          <button class="ghost small" id="copyStyleBtn" type="button">📋 Copiar</button>
+        </div>
+        <textarea id="visualStyleField" rows="2" placeholder="Ej: ilustración vectorial plana, paleta cálida pastel; personaje: mujer joven, pelo castaño corto, chaqueta roja"></textarea>
+
         <label>Guion por bloques</label>
         <div id="beatsContainer"></div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
           <button class="ghost" id="generateImagesBtn" type="button">🖼️ Generar imágenes relacionadas</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
+          <select id="voiceSelect" style="max-width:220px;"></select>
+          <button class="ghost small" id="previewVoiceBtn" type="button">▶ Escuchar</button>
+          <audio id="voicePreviewPlayer" style="display:none;"></audio>
           <button class="ghost" id="generateVoiceBtn" type="button">🎙️ Generar narración (voz IA)</button>
+        </div>
+        <div class="video-style-picker" style="margin-bottom:10px;">
+          <label class="video-style-opt">
+            <input type="radio" name="videoStyle" value="kenburns" checked>
+            <span>🖼️ Movimiento simple (gratis)</span>
+          </label>
+          <label class="video-style-opt">
+            <input type="radio" name="videoStyle" value="ai_video">
+            <span>🎬 Video generado por IA (más lento, con costo)</span>
+          </label>
+          <div class="ai-video-note" id="aiVideoNote" style="display:none;">
+            Cada bloque se convierte en un clip de video real con IA (fal.ai) en vez de una imagen fija.
+            Estimado: ~$2-3 por short y varios minutos de espera. Se cobra en tu propia cuenta de fal.ai.
+            <div style="margin-top:8px;">
+              <button class="ghost small" id="generateDirectionBtn" type="button">🎬 Proponer planos (dirección)</button>
+            </div>
+            <div id="directionErrorBox"></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
           <button class="ghost" id="generateVideoBtn" type="button">🎬 Armar y ver el short</button>
         </div>
         <div id="imagesErrorBox"></div>
@@ -542,8 +712,35 @@ function newDraftObj(){
     hook:'', beats:[], titulos:[], tituloSeleccionado:0,
     descripcion:'', hashtags:[], miniaturaTexto:'',
     checklist:{chk1:false,chk2:false,chk3:false,chk4:false}, iaGenerativa:false,
-    stage:1, titleForList:'Short sin título'
+    stage:1, titleForList:'Short sin título', voiceId:null, videoStyle:'kenburns', visualStyle:'',
+    formato:'short'
   };
+}
+
+let voicesList = [];
+
+async function loadVoices(){
+  try{
+    const r = await fetch('/api/voices');
+    voicesList = await r.json();
+    if(!Array.isArray(voicesList)) voicesList = [];
+  }catch(e){
+    console.error('No se pudieron cargar las voces', e);
+    voicesList = [];
+  }
+  populateVoiceSelect();
+}
+
+function populateVoiceSelect(){
+  const sel = document.getElementById('voiceSelect');
+  if(!voicesList.length){
+    sel.innerHTML = '<option value="">(sin voces disponibles)</option>';
+    return;
+  }
+  sel.innerHTML = voicesList.map(v=>`<option value="${v.voiceId}">${escapeHtml(v.name)}</option>`).join('');
+  const current = (draft && draft.voiceId) || voicesList[0].voiceId;
+  sel.value = current;
+  if(draft) draft.voiceId = current;
 }
 
 function setStage(n){
@@ -596,7 +793,8 @@ async function saveDraft(){
         hook: draft.hook, beats: draft.beats, titulos: draft.titulos,
         tituloSeleccionado: draft.tituloSeleccionado, descripcion: draft.descripcion,
         hashtags: draft.hashtags, miniaturaTexto: draft.miniaturaTexto,
-        stage: draft.stage, checklist: draft.checklist, iaGenerativa: draft.iaGenerativa
+        stage: draft.stage, checklist: draft.checklist, iaGenerativa: draft.iaGenerativa,
+        voiceId: draft.voiceId, videoStyle: draft.videoStyle, visualStyle: draft.visualStyle
       })
     });
     renderDraftList();
@@ -632,6 +830,11 @@ async function renderDraftList(){
 function hydrateFormFromDraft(){
   document.getElementById('tema').value = draft.tema;
   document.getElementById('tono').value = draft.tono;
+  // El formato define qué opciones de duración existen, así que va antes de
+  // asignar la duración guardada — si no, el <select> la descarta.
+  const formato = draft.formato || 'short';
+  document.querySelectorAll('input[name="formato"]').forEach(r=>{ r.checked = (r.value === formato); });
+  applyFormato(formato);
   document.getElementById('duracion').value = draft.duracion;
   document.getElementById('audiencia').value = draft.audiencia;
   renderStage2();
@@ -650,6 +853,11 @@ function hydrateFormFromDraft(){
 
 function renderStage2(){
   document.getElementById('hookField').value = draft.hook || '';
+  document.getElementById('visualStyleField').value = draft.visualStyle || '';
+  if(voicesList.length) populateVoiceSelect();
+  const style = draft.videoStyle || 'kenburns';
+  document.querySelectorAll('input[name="videoStyle"]').forEach(r=>{ r.checked = (r.value === style); });
+  document.getElementById('aiVideoNote').style.display = (style === 'ai_video') ? 'block' : 'none';
   const opts = document.getElementById('titulosOpciones');
   opts.innerHTML = (draft.titulos||[]).map((t,i)=>`
     <label class="titulo-opt ${i===draft.tituloSeleccionado?'sel':''}" data-i="${i}">
@@ -665,16 +873,70 @@ function renderStage2(){
   });
 
   const beatsEl = document.getElementById('beatsContainer');
-  beatsEl.innerHTML = (draft.beats||[]).map((b,i)=>`
+  const esLargo = (draft.formato || 'short') === 'largo';
+  beatsEl.innerHTML = (draft.beats||[]).map((b,i)=>{
+    // En formato largo, marcá el arranque de cada capítulo — es la estructura
+    // de retención del video y lo que después sirve de timestamps.
+    const prevSeccion = i > 0 ? (draft.beats[i-1].seccion || '') : null;
+    const nuevaSeccion = esLargo && b.seccion && b.seccion !== prevSeccion;
+    return `
+    ${nuevaSeccion ? `<div class="seccion-head">📖 ${escapeHtml(b.seccion)}</div>` : ''}
     <div class="beat">
-      <div class="beat-head"><span>BLOQUE ${i+1} · ${escapeHtml(b.tiempo||'')}</span><span class="visual-tag">${escapeHtml(b.visual||'')}</span></div>
-      <textarea rows="2" data-beat="${i}">${escapeHtml(b.texto||'')}</textarea>
-      ${b.imagePath ? `<img class="beat-image" src="${b.imagePath}" alt="Imagen generada para el bloque ${i+1}">` : ''}
+      <div class="beat-head">
+        <span>BLOQUE ${i+1} · ${escapeHtml(b.tiempo||'')}</span>
+        <input class="visual-input" data-visual="${i}" value="${escapeHtml(b.visual||'')}" placeholder="Qué mostrar en pantalla...">
+      </div>
+      <textarea rows="${esLargo ? 4 : 2}" data-beat="${i}">${escapeHtml(b.texto||'')}</textarea>
+      <div class="beat-image-row">
+        ${b.imagePath ? `<img class="beat-image" src="${b.imagePath}?t=${Date.now()}" alt="Imagen generada para el bloque ${i+1}">` : ''}
+        <button class="ghost small" type="button" data-regen="${i}">🔄 ${b.imagePath?'Regenerar':'Generar'} imagen</button>
+      </div>
+      <div class="error-box" data-regen-error="${i}" style="display:none;"></div>
+      ${(b.direction||[]).length ? `
+      <div class="beat-direction">
+        ${(b.direction||[]).map((o,oi)=>`
+          <label class="direction-opt ${oi===(b.directionSelected||0)?'sel':''}" data-directionopt="${i}:${oi}">
+            <input type="radio" name="direction-${i}" ${oi===(b.directionSelected||0)?'checked':''}>
+            <span><b>${escapeHtml(o.plano||'')}</b> — ${escapeHtml(o.movimientoCamara||'')}. ${escapeHtml(o.iluminacion||'')}</span>
+          </label>
+        `).join('')}
+      </div>` : ''}
+      <div class="beat-chat">
+        <div class="beat-chat-log" data-chatlog="${i}">
+          ${(b.chatHistory||[]).map(m=>`<div class="chat-msg ${m.role==='user'?'user':'assistant'}">${escapeHtml(m.content)}</div>`).join('')}
+        </div>
+        <div class="beat-chat-row">
+          <input type="text" class="beat-chat-input" data-chatinput="${i}" placeholder="Pedile un cambio a la imagen (ej: que la chaqueta sea roja)...">
+          <button class="ghost small" type="button" data-chatsend="${i}">💬 Enviar</button>
+        </div>
+      </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
   beatsEl.querySelectorAll('textarea').forEach(ta=>{
     ta.addEventListener('input', ()=>{ draft.beats[ta.dataset.beat].texto = ta.value; });
   });
+  beatsEl.querySelectorAll('input.visual-input').forEach(inp=>{
+    inp.addEventListener('input', ()=>{ draft.beats[inp.dataset.visual].visual = inp.value; });
+  });
+  beatsEl.querySelectorAll('[data-regen]').forEach(btn=>{
+    btn.addEventListener('click', ()=>regenerateBeatImage(parseInt(btn.dataset.regen)));
+  });
+  beatsEl.querySelectorAll('.direction-opt').forEach(label=>{
+    label.addEventListener('click', ()=>{
+      const [i, oi] = label.dataset.directionopt.split(':').map(Number);
+      selectBeatDirection(i, oi);
+    });
+  });
+  beatsEl.querySelectorAll('[data-chatsend]').forEach(btn=>{
+    btn.addEventListener('click', ()=>sendBeatChat(parseInt(btn.dataset.chatsend)));
+  });
+  beatsEl.querySelectorAll('.beat-chat-input').forEach(inp=>{
+    inp.addEventListener('keydown', (e)=>{
+      if(e.key === 'Enter'){ e.preventDefault(); sendBeatChat(parseInt(inp.dataset.chatinput)); }
+    });
+  });
+  beatsEl.querySelectorAll('.beat-chat-log').forEach(log=>{ log.scrollTop = log.scrollHeight; });
 
   document.getElementById('descField').value = draft.descripcion || '';
   document.getElementById('hashtagsField').innerHTML = (draft.hashtags||[]).map(h=>`<span class="tag">#${escapeHtml(h.replace(/^#/,''))}</span>`).join('');
@@ -698,6 +960,21 @@ function renderExport(){
 }
 
 // ---- AI generation (now handled by the backend — no API key in the browser) ----
+const DURACIONES = {
+  short: ['30 segundos', '45 segundos', '60 segundos'],
+  largo: ['8 minutos', '10 minutos', '15 minutos']
+};
+
+function applyFormato(formato){
+  const sel = document.getElementById('duracion');
+  sel.innerHTML = DURACIONES[formato].map(d=>`<option>${d}</option>`).join('');
+  document.getElementById('formatoLargoNote').style.display = (formato === 'largo') ? 'block' : 'none';
+}
+
+document.querySelectorAll('input[name="formato"]').forEach(r=>{
+  r.addEventListener('change', (e)=>applyFormato(e.target.value));
+});
+
 document.getElementById('generateBtn').addEventListener('click', async ()=>{
   const tema = document.getElementById('tema').value.trim();
   const errorBox = document.getElementById('errorBox');
@@ -706,20 +983,28 @@ document.getElementById('generateBtn').addEventListener('click', async ()=>{
     errorBox.innerHTML = '<div class="error-box">Escribe un tema antes de generar.</div>';
     return;
   }
+  const formato = document.querySelector('input[name="formato"]:checked').value;
   const btn = document.getElementById('generateBtn');
   btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span> Generando...';
+  btn.innerHTML = formato === 'largo'
+    ? '<span class="spinner"></span> Escribiendo guion largo... (puede tardar 1-2 min)'
+    : '<span class="spinner"></span> Generando...';
 
   const tono = document.getElementById('tono').value;
   const duracion = document.getElementById('duracion').value;
   const audiencia = document.getElementById('audiencia').value.trim();
+  const pdfFile = document.getElementById('temaPdf').files[0];
 
   try{
-    const response = await fetch('/api/projects', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tema, tono, duracion, audiencia })
-    });
+    const formData = new FormData();
+    formData.append('tema', tema);
+    formData.append('tono', tono);
+    formData.append('duracion', duracion);
+    formData.append('audiencia', audiencia);
+    formData.append('formato', formato);
+    if(pdfFile) formData.append('pdf', pdfFile);
+
+    const response = await fetch('/api/projects', { method: 'POST', body: formData });
     const result = await response.json();
     if(!response.ok) throw new Error(result.error || 'No se pudo generar el borrador.');
 
@@ -743,6 +1028,19 @@ document.getElementById('hookField').addEventListener('input', (e)=>{
 });
 document.getElementById('descField').addEventListener('input', (e)=>{ draft.descripcion = e.target.value; });
 document.getElementById('miniaturaField').addEventListener('input', (e)=>{ draft.miniaturaTexto = e.target.value; });
+document.getElementById('visualStyleField').addEventListener('change', (e)=>{
+  draft.visualStyle = e.target.value;
+  saveDraft();
+});
+document.getElementById('copyStyleBtn').addEventListener('click', async ()=>{
+  const btn = document.getElementById('copyStyleBtn');
+  try{
+    await navigator.clipboard.writeText(document.getElementById('visualStyleField').value);
+    const original = btn.innerHTML;
+    btn.innerHTML = '✅ Copiado';
+    setTimeout(()=>{ btn.innerHTML = original; }, 1500);
+  }catch(e){ console.error('No se pudo copiar el estilo visual', e); }
+});
 
 document.getElementById('toValidateBtn').addEventListener('click', async ()=>{
   setStage(3);
@@ -761,6 +1059,8 @@ document.getElementById('generateImagesBtn').addEventListener('click', async ()=
   const originalLabel = btn.innerHTML;
   btn.innerHTML = '<span class="spinner"></span> Generando imágenes... (1-2 minutos, una por una)';
   try{
+    draft.visualStyle = document.getElementById('visualStyleField').value;
+    await saveDraft(); // make sure the server has the latest "estilo visual" before generating
     const response = await fetch('/api/projects/'+draft.id+'/images', { method: 'POST' });
     const result = await response.json();
     if(!response.ok) throw new Error(result.error || 'No se pudieron generar las imágenes.');
@@ -779,6 +1079,142 @@ document.getElementById('generateImagesBtn').addEventListener('click', async ()=
   }
 });
 
+async function regenerateBeatImage(i){
+  const errEl = document.querySelector(`[data-regen-error="${i}"]`);
+  errEl.style.display = 'none';
+  errEl.innerHTML = '';
+  if(!draft || !draft.id) return;
+
+  const btn = document.querySelector(`[data-regen="${i}"]`);
+  const visualInput = document.querySelector(`input.visual-input[data-visual="${i}"]`);
+  const originalLabel = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Generando...';
+  try{
+    draft.visualStyle = document.getElementById('visualStyleField').value;
+    await saveDraft(); // make sure the server has the latest "estilo visual" before generating
+    const response = await fetch('/api/projects/'+draft.id+'/beats/'+i+'/image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visual: visualInput.value })
+    });
+    const result = await response.json();
+    if(!response.ok) throw new Error(result.error || 'No se pudo generar la imagen.');
+    draft.beats = result.beats || draft.beats;
+    renderStage2();
+    renderPhone();
+  }catch(e){
+    console.error(e);
+    errEl.style.display = 'block';
+    errEl.innerHTML = escapeHtml(e.message);
+    btn.disabled = false;
+    btn.innerHTML = originalLabel;
+  }
+}
+
+async function selectBeatDirection(i, oi){
+  if(!draft || !draft.id) return;
+  draft.beats[i].directionSelected = oi; // optimistic, avoids waiting on the round-trip
+  renderStage2();
+  try{
+    const response = await fetch('/api/projects/'+draft.id+'/beats/'+i+'/direction', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selected: oi })
+    });
+    const result = await response.json();
+    if(response.ok) draft.beats = result.beats || draft.beats;
+  }catch(e){ console.error('No se pudo guardar la selección de plano', e); }
+}
+
+document.getElementById('generateDirectionBtn').addEventListener('click', async ()=>{
+  const errEl = document.getElementById('directionErrorBox');
+  errEl.innerHTML = '';
+  if(!draft || !draft.id){
+    errEl.innerHTML = '<div class="error-box">Genera el guion primero.</div>';
+    return;
+  }
+  const btn = document.getElementById('generateDirectionBtn');
+  btn.disabled = true;
+  const originalLabel = btn.innerHTML;
+  btn.innerHTML = '<span class="spinner"></span> Proponiendo planos...';
+  try{
+    const response = await fetch('/api/projects/'+draft.id+'/direction', { method: 'POST' });
+    const result = await response.json();
+    if(!response.ok) throw new Error(result.error || 'No se pudieron proponer los planos.');
+    draft.beats = result.beats || draft.beats;
+    renderStage2();
+  }catch(e){
+    console.error(e);
+    errEl.innerHTML = '<div class="error-box">'+escapeHtml(e.message)+'</div>';
+  }finally{
+    btn.disabled = false;
+    btn.innerHTML = originalLabel;
+  }
+});
+
+async function sendBeatChat(i){
+  if(!draft || !draft.id) return;
+  const input = document.querySelector(`.beat-chat-input[data-chatinput="${i}"]`);
+  const message = input.value.trim();
+  if(!message) return;
+
+  const errEl = document.querySelector(`[data-regen-error="${i}"]`);
+  errEl.style.display = 'none';
+  errEl.innerHTML = '';
+
+  const btn = document.querySelector(`[data-chatsend="${i}"]`);
+  const originalLabel = btn.innerHTML;
+  btn.disabled = true;
+  input.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+  try{
+    draft.visualStyle = document.getElementById('visualStyleField').value;
+    await saveDraft(); // make sure the server has the latest "estilo visual" before generating
+    const response = await fetch('/api/projects/'+draft.id+'/beats/'+i+'/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message })
+    });
+    const result = await response.json();
+    if(!response.ok) throw new Error(result.error || 'No se pudo procesar el chat de imagen.');
+    draft.beats = result.beats || draft.beats;
+    renderStage2();
+    renderPhone();
+  }catch(e){
+    console.error(e);
+    errEl.style.display = 'block';
+    errEl.innerHTML = escapeHtml(e.message);
+    btn.disabled = false;
+    input.disabled = false;
+    btn.innerHTML = originalLabel;
+  }
+}
+
+document.querySelectorAll('input[name="videoStyle"]').forEach(r=>{
+  r.addEventListener('change', (e)=>{
+    if(!draft) return;
+    draft.videoStyle = e.target.value;
+    document.getElementById('aiVideoNote').style.display = (e.target.value === 'ai_video') ? 'block' : 'none';
+    saveDraft();
+  });
+});
+
+document.getElementById('voiceSelect').addEventListener('change', (e)=>{
+  if(!draft) return;
+  draft.voiceId = e.target.value;
+  saveDraft();
+});
+
+document.getElementById('previewVoiceBtn').addEventListener('click', ()=>{
+  const sel = document.getElementById('voiceSelect');
+  const voice = voicesList.find(v=>v.voiceId === sel.value);
+  if(!voice || !voice.previewUrl) return;
+  const player = document.getElementById('voicePreviewPlayer');
+  player.src = voice.previewUrl;
+  player.play().catch(e=>console.error('No se pudo reproducir la muestra de voz', e));
+});
+
 document.getElementById('generateVoiceBtn').addEventListener('click', async ()=>{
   const errEl = document.getElementById('voiceErrorBox');
   errEl.innerHTML = '';
@@ -791,7 +1227,11 @@ document.getElementById('generateVoiceBtn').addEventListener('click', async ()=>
   const originalLabel = btn.innerHTML;
   btn.innerHTML = '<span class="spinner"></span> Generando narración...';
   try{
-    const response = await fetch('/api/projects/'+draft.id+'/voice', { method: 'POST' });
+    const response = await fetch('/api/projects/'+draft.id+'/voice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voiceId: draft.voiceId })
+    });
     const result = await response.json();
     if(!response.ok) throw new Error(result.error || 'No se pudo generar la narración.');
     draft.beats = result.beats || draft.beats;
@@ -825,12 +1265,19 @@ document.getElementById('generateVideoBtn').addEventListener('click', async ()=>
     errEl.innerHTML = '<div class="error-box">Genera el guion primero.</div>';
     return;
   }
+  const style = draft.videoStyle || 'kenburns';
   const btn = document.getElementById('generateVideoBtn');
   btn.disabled = true;
   const originalLabel = btn.innerHTML;
-  btn.innerHTML = '<span class="spinner"></span> Armando el video... (puede tardar un par de minutos)';
+  btn.innerHTML = style === 'ai_video'
+    ? '<span class="spinner"></span> Generando video con IA... (varios minutos, con costo)'
+    : '<span class="spinner"></span> Armando el video... (puede tardar un par de minutos)';
   try{
-    const response = await fetch('/api/projects/'+draft.id+'/video', { method: 'POST' });
+    const response = await fetch('/api/projects/'+draft.id+'/video', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ style })
+    });
     const result = await response.json();
     if(!response.ok) throw new Error(result.error || 'No se pudo armar el video.');
     draft.videoPath = result.videoPath;
@@ -896,6 +1343,155 @@ document.getElementById('originDisplay').innerText = window.location.origin;
 
 document.getElementById('channelsToggle').addEventListener('click', ()=>{
   document.getElementById('channelsBody').classList.toggle('open');
+});
+
+// ---- Contenido diario católico (Evangelio + santo del día -> 6 videos) ----
+document.getElementById('dailyToggle').addEventListener('click', ()=>{
+  document.getElementById('dailyBody').classList.toggle('open');
+});
+
+const DAILY_ETIQUETAS = {
+  evangelio_short: '⚡ Short del Evangelio',
+  reflexion_1: '⚡ Reflexión 1 — vida personal',
+  reflexion_2: '⚡ Reflexión 2 — familia',
+  reflexion_3: '⚡ Reflexión 3 — trabajo',
+  santo_largo: '🎬 Video largo — vida del santo',
+  combinado_largo: '🎬 Video largo — Evangelio + santo'
+};
+
+async function openProjectById(id){
+  const r = await fetch('/api/projects/'+id);
+  if(!r.ok) return;
+  draft = await r.json();
+  hydrateFormFromDraft();
+  renderStage2();
+  renderPhone();
+  renderVideoPreview();
+  setStage(2);
+}
+
+document.getElementById('dailyGenerateBtn').addEventListener('click', async ()=>{
+  const errorBox = document.getElementById('dailyErrorBox');
+  const resultsBox = document.getElementById('dailyResults');
+  errorBox.innerHTML = '';
+  resultsBox.innerHTML = '';
+
+  const evangelioFile = document.getElementById('dailyEvangelioPdf').files[0];
+  const santoFile = document.getElementById('dailySantoPdf').files[0];
+  if(!evangelioFile || !santoFile){
+    errorBox.innerHTML = '<div class="error-box">Sube los dos PDF: el Evangelio del día y la biografía del santo.</div>';
+    return;
+  }
+
+  const btn = document.getElementById('dailyGenerateBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Generando los 6 guiones... (puede tardar varios minutos, los 2 videos largos son lentos)';
+
+  try{
+    const formData = new FormData();
+    formData.append('evangelioPdf', evangelioFile);
+    formData.append('santoPdf', santoFile);
+    formData.append('evangelioReferencia', document.getElementById('dailyEvangelioRef').value.trim());
+    formData.append('santoNombre', document.getElementById('dailySantoNombre').value.trim());
+    formData.append('tono', document.getElementById('dailyTono').value);
+    formData.append('duracionLarga', document.getElementById('dailyDuracionLarga').value);
+    formData.append('audiencia', document.getElementById('dailyAudiencia').value.trim());
+
+    const response = await fetch('/api/daily', { method: 'POST', body: formData });
+    const result = await response.json();
+    if(!result || !Array.isArray(result.results)){
+      throw new Error(result.error || 'No se pudo generar el contenido del día.');
+    }
+
+    resultsBox.innerHTML = result.results.map(r=>{
+      const label = DAILY_ETIQUETAS[r.tipo] || r.tipo;
+      if(r.ok){
+        return `<div class="daily-result">✅ ${label} — <span class="t">${escapeHtml(r.project.titleForList)}</span>`
+          + `<button class="ghost small" type="button" data-open="${r.project.id}">Abrir</button></div>`;
+      }
+      return `<div class="daily-result err">❌ ${label} — ${escapeHtml(r.error)}</div>`;
+    }).join('');
+
+    resultsBox.querySelectorAll('[data-open]').forEach(b=>{
+      b.addEventListener('click', ()=>openProjectById(b.dataset.open));
+    });
+
+    renderDraftList();
+  }catch(e){
+    console.error(e);
+    errorBox.innerHTML = '<div class="error-box">No se pudo generar el contenido del día: '+escapeHtml(e.message)+'</div>';
+  }finally{
+    btn.disabled = false;
+    btn.innerHTML = 'Generar contenido del día (6 videos)';
+  }
+});
+
+// ---- Agente de Investigación (chat con Claude + búsqueda web) ----
+document.getElementById('researchToggle').addEventListener('click', ()=>{
+  const body = document.getElementById('researchBody');
+  body.classList.toggle('open');
+  if(body.classList.contains('open')) loadResearchMessages();
+});
+
+function renderResearchLog(messages){
+  const log = document.getElementById('researchLog');
+  log.innerHTML = (messages||[]).map(m=>
+    `<div class="chat-msg ${m.role==='user'?'user':'assistant'}">${escapeHtml(m.content)}</div>`
+  ).join('');
+  log.scrollTop = log.scrollHeight;
+}
+
+async function loadResearchMessages(){
+  try{
+    const r = await fetch('/api/research/messages');
+    if(r.ok) renderResearchLog(await r.json());
+  }catch(e){ console.error('No se pudo cargar el chat de investigación', e); }
+}
+
+async function sendResearchMessage(){
+  const input = document.getElementById('researchInput');
+  const message = input.value.trim();
+  if(!message) return;
+
+  const errEl = document.getElementById('researchErrorBox');
+  errEl.innerHTML = '';
+  const btn = document.getElementById('researchSendBtn');
+  const originalLabel = btn.innerHTML;
+  btn.disabled = true;
+  input.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+
+  try{
+    const response = await fetch('/api/research/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message })
+    });
+    const result = await response.json();
+    if(!response.ok) throw new Error(result.error || 'No se pudo consultar al agente.');
+    input.value = '';
+    renderResearchLog(result.messages);
+  }catch(e){
+    console.error(e);
+    errEl.innerHTML = '<div class="error-box">'+escapeHtml(e.message)+'</div>';
+  }finally{
+    btn.disabled = false;
+    input.disabled = false;
+    btn.innerHTML = originalLabel;
+    input.focus();
+  }
+}
+
+document.getElementById('researchSendBtn').addEventListener('click', sendResearchMessage);
+document.getElementById('researchInput').addEventListener('keydown', (e)=>{
+  if(e.key === 'Enter'){ e.preventDefault(); sendResearchMessage(); }
+});
+document.getElementById('researchResetBtn').addEventListener('click', async ()=>{
+  if(!confirm('¿Empezar el chat de investigación de nuevo? Se borra el historial.')) return;
+  try{
+    await fetch('/api/research/reset', { method: 'POST' });
+    renderResearchLog([]);
+  }catch(e){ console.error('No se pudo reiniciar el chat de investigación', e); }
 });
 
 async function loadChannels(){
@@ -965,7 +1561,7 @@ function renderPublishTargetInfo(){
   }
 }
 
-document.getElementById('connectChannelBtn').addEventListener('click', async ()=>{
+document.getElementById('connectChannelBtn').addEventListener('click', ()=>{
   const clientId = document.getElementById('clientIdInput').value.trim();
   const errEl = document.getElementById('connectError');
   errEl.innerHTML = '';
@@ -977,7 +1573,10 @@ document.getElementById('connectChannelBtn').addEventListener('click', async ()=
     errEl.innerHTML = '<div class="error-box">Google Identity Services aún no cargó. Espera un segundo y vuelve a intentar.</div>';
     return;
   }
-  await window.storage.set(YT_CLIENTID_KEY, clientId);
+  // Fire-and-forget: requestAccessToken() below must run synchronously within
+  // this click handler, or the browser loses the "user gesture" tied to the
+  // click and silently blocks the Google OAuth popup (no window, no error).
+  window.storage.set(YT_CLIENTID_KEY, clientId).catch(e=>console.error('No se pudo guardar el Client ID', e));
 
   tokenClient = google.accounts.oauth2.initTokenClient({
     client_id: clientId,
@@ -1157,6 +1756,7 @@ draft = newDraftObj();
 setStage(1);
 renderDraftList();
 loadChannels();
+loadVoices();
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
