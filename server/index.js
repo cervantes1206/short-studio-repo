@@ -4,6 +4,7 @@ const path = require('path');
 const express = require('express');
 const projectsRouter = require('./routes/projects');
 const researchRouter = require('./routes/research');
+const dailyRouter = require('./routes/daily');
 const { listVoices } = require('./providers/tts');
 
 const app = express();
@@ -30,6 +31,7 @@ app.get('/api/voices', async (req, res) => {
 
 app.use('/api/projects', projectsRouter);
 app.use('/api/research', researchRouter);
+app.use('/api/daily', dailyRouter);
 
 // Generated images (per-beat) live under server/storage/<projectId>/ and are
 // served publicly so <img> tags in the frontend can reference them directly.

@@ -28,6 +28,36 @@ const SCRIPT_SCHEMA = {
   additionalProperties: false
 };
 
+// LONG_SCRIPT_SCHEMA — same shape as SCRIPT_SCHEMA plus `seccion` on each
+// beat (the chapter it belongs to). Long-form videos live or die on
+// retention structure, and the chapters double as description timestamps.
+const LONG_SCRIPT_SCHEMA = {
+  type: 'object',
+  properties: {
+    hook: { type: 'string', description: 'Gancho para los primeros 30 segundos — lo que evita que el espectador se vaya' },
+    beats: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          seccion: { type: 'string', description: 'Título del capítulo al que pertenece este bloque' },
+          tiempo: { type: 'string' },
+          texto: { type: 'string', description: 'Narración de este bloque (varias frases — un video largo necesita bloques más extensos que un Short)' },
+          visual: { type: 'string', description: 'Nota de qué mostrar en pantalla' }
+        },
+        required: ['seccion', 'tiempo', 'texto', 'visual'],
+        additionalProperties: false
+      }
+    },
+    titulos: { type: 'array', items: { type: 'string' } },
+    descripcion: { type: 'string' },
+    hashtags: { type: 'array', items: { type: 'string' } },
+    miniaturaTexto: { type: 'string' }
+  },
+  required: ['hook', 'beats', 'titulos', 'descripcion', 'hashtags', 'miniaturaTexto'],
+  additionalProperties: false
+};
+
 // DIRECTION_SCHEMA — one entry per beat (same order/count as the beats sent
 // in the prompt), each with a few genuinely distinct shot options a director
 // of photography would propose as coverage before rolling: framing, camera
@@ -68,11 +98,20 @@ const DIRECTION_SCHEMA = {
 };
 
 const DEFAULT_MODEL = 'deepseek-ai/deepseek-v4-flash-0731';
+// Enough for a Short's script. A long-form script (16-24 bloques con
+// narración extensa) blows past this and the JSON comes back truncated —
+// callers that need more pass their own limit (ver LONG_SCRIPT_MAX_TOKENS).
+const DEFAULT_MAX_TOKENS = 2048;
+const LONG_SCRIPT_MAX_TOKENS = 8192;
 
 // NVIDIA's free-tier endpoints run on serverless GPU functions (NVCF) that cold-start —
 // the first call after idle time can 404/5xx even with a valid request. Retry a couple times.
 const COLD_START_STATUSES = new Set([404, 408, 429, 500, 502, 503, 504]);
 const RETRY_DELAYS_MS = [800, 1500, 2500, 4000];
+// Node's fetch has no default timeout — a stalled connection would hang
+// forever and never reach the retry loop. Generous because a long-form
+// script (8192 tokens on a slow free-tier model) legitimately takes minutes.
+const REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
 
 function extractJson(text) {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -87,7 +126,7 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function requestCompletion(apiKey, model, messages, schema) {
+async function requestCompletion(apiKey, model, messages, schema, maxTokens) {
   const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -107,10 +146,11 @@ async function requestCompletion(apiKey, model, messages, schema) {
       ],
       temperature: 0.7,
       top_p: 0.9,
-      max_tokens: 2048,
+      max_tokens: maxTokens || DEFAULT_MAX_TOKENS,
       response_format: { type: 'json_object' },
       stream: false
-    })
+    }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   });
 
   if (!response.ok) {
@@ -131,7 +171,7 @@ async function requestCompletion(apiKey, model, messages, schema) {
 // so any feature that needs a JSON-shaped answer from the same free NVIDIA
 // model (script generation, chat-driven prompt refinement, etc.) can reuse
 // this instead of talking to the API directly.
-async function callNvidiaJson(messages, schema) {
+async function callNvidiaJson(messages, schema, maxTokens) {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) {
     throw new Error('Falta NVIDIA_API_KEY en el entorno del servidor (.env).');
@@ -141,11 +181,12 @@ async function callNvidiaJson(messages, schema) {
   let data;
   for (let attempt = 0; ; attempt++) {
     try {
-      data = await requestCompletion(apiKey, model, messages, schema);
+      data = await requestCompletion(apiKey, model, messages, schema, maxTokens);
       break;
     } catch (e) {
-      const canRetry = COLD_START_STATUSES.has(e.status) && attempt < RETRY_DELAYS_MS.length;
-      if (!canRetry) throw e;
+      const timedOut = e.name === 'TimeoutError' || e.name === 'AbortError';
+      const canRetry = (timedOut || COLD_START_STATUSES.has(e.status)) && attempt < RETRY_DELAYS_MS.length;
+      if (!canRetry) throw timedOut ? new Error('La IA no respondió a tiempo (timeout).') : e;
       await sleep(RETRY_DELAYS_MS[attempt]);
     }
   }
@@ -159,4 +200,17 @@ async function callNvidia(prompt) {
   return callNvidiaJson([{ role: 'user', content: prompt }], SCRIPT_SCHEMA);
 }
 
-module.exports = { callNvidia, callNvidiaJson, SCRIPT_SCHEMA, DIRECTION_SCHEMA };
+// callNvidiaLongScript(prompt) -> guion de formato largo. Necesita su propio
+// techo de tokens: con el default de 2048 el JSON vuelve cortado a la mitad.
+async function callNvidiaLongScript(prompt) {
+  return callNvidiaJson([{ role: 'user', content: prompt }], LONG_SCRIPT_SCHEMA, LONG_SCRIPT_MAX_TOKENS);
+}
+
+module.exports = {
+  callNvidia,
+  callNvidiaLongScript,
+  callNvidiaJson,
+  SCRIPT_SCHEMA,
+  LONG_SCRIPT_SCHEMA,
+  DIRECTION_SCHEMA
+};

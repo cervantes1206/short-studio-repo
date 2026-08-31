@@ -2,13 +2,13 @@ const fs = require('fs');
 const express = require('express');
 const multer = require('multer');
 const db = require('../db');
-const { callNvidia, callNvidiaJson, DIRECTION_SCHEMA } = require('../providers/llm');
+const { callNvidia, callNvidiaLongScript, callNvidiaJson, DIRECTION_SCHEMA } = require('../providers/llm');
 const { generateImage, editImage } = require('../providers/image');
 const { generateSpeech, listVoices } = require('../providers/tts');
 const { generateClip } = require('../providers/video');
 const { extractPdfText } = require('../providers/pdf');
 const { assembleVideo, probeDuration } = require('../providers/assembly');
-const { buildScriptPrompt, buildDirectionPrompt } = require('../director/prompt');
+const { buildScriptPrompt, buildLongFormScriptPrompt, buildDirectionPrompt } = require('../director/prompt');
 const { saveImage, saveAudio, saveClip, absolutePathFromPublic } = require('../storage');
 
 const router = express.Router();
@@ -28,9 +28,10 @@ function composeImagePrompt(styleContext, visual) {
 
 function loadBeats(projectId) {
   return db
-    .prepare('SELECT orden, tiempo, texto, visual, image_path, audio_path, audio_duration, chat_history, direction, direction_selected FROM beats WHERE project_id = ? ORDER BY orden ASC')
+    .prepare('SELECT orden, seccion, tiempo, texto, visual, image_path, audio_path, audio_duration, chat_history, direction, direction_selected FROM beats WHERE project_id = ? ORDER BY orden ASC')
     .all(projectId)
     .map((b) => ({
+      seccion: b.seccion,
       tiempo: b.tiempo,
       texto: b.texto,
       visual: b.visual,
@@ -64,6 +65,7 @@ function serializeProject(row) {
     voiceId: row.voice_id,
     videoStyle: row.video_style || 'kenburns',
     visualStyle: row.visual_style || '',
+    formato: row.formato || 'short',
     titleForList: (JSON.parse(row.titulos || '[]'))[row.titulo_seleccionado] || row.tema || 'Short sin título'
   };
 }
@@ -71,10 +73,10 @@ function serializeProject(row) {
 function replaceBeats(projectId, beats) {
   db.prepare('DELETE FROM beats WHERE project_id = ?').run(projectId);
   const insert = db.prepare(
-    'INSERT INTO beats (project_id, orden, tiempo, texto, visual) VALUES (?, ?, ?, ?, ?)'
+    'INSERT INTO beats (project_id, orden, seccion, tiempo, texto, visual) VALUES (?, ?, ?, ?, ?, ?)'
   );
   (beats || []).forEach((b, i) => {
-    insert.run(projectId, i, b.tiempo || '', b.texto || '', b.visual || '');
+    insert.run(projectId, i, b.seccion || '', b.tiempo || '', b.texto || '', b.visual || '');
   });
 }
 
@@ -91,45 +93,28 @@ function upsertBeats(projectId, beats) {
     replaceBeats(projectId, beats);
     return;
   }
-  const update = db.prepare('UPDATE beats SET tiempo = ?, texto = ?, visual = ? WHERE project_id = ? AND orden = ?');
+  const update = db.prepare('UPDATE beats SET seccion = ?, tiempo = ?, texto = ?, visual = ? WHERE project_id = ? AND orden = ?');
   (beats || []).forEach((b, i) => {
-    update.run(b.tiempo || '', b.texto || '', b.visual || '', projectId, i);
+    update.run(b.seccion || '', b.tiempo || '', b.texto || '', b.visual || '', projectId, i);
   });
 }
 
-// POST /api/projects — create a project and run the script-generation job.
-// Always multipart/form-data (even without a PDF) so the frontend has one
-// consistent request shape; the optional "pdf" file is used as extra source
-// material for the script prompt.
-router.post('/', upload.single('pdf'), async (req, res) => {
-  const { tema, tono, duracion, audiencia } = req.body || {};
-  const temaTrimmed = (tema || '').trim();
-  if (!temaTrimmed) {
-    return res.status(400).json({ error: 'Escribe un tema antes de generar.' });
-  }
-
-  let fuente = '';
-  if (req.file) {
-    try {
-      fuente = await extractPdfText(req.file.buffer);
-    } catch (e) {
-      return res.status(400).json({ error: 'No se pudo leer el PDF: ' + (e.message || e) });
-    }
-  }
-
-  const params = {
-    tema: temaTrimmed,
-    tono: tono || 'Cercano y directo',
-    duracion: duracion || '30 segundos',
-    audiencia: (audiencia || '').trim(),
-    fuente
-  };
+// generateProjectRecord({tema, tono, duracion, audiencia, fuente, formato}) —
+// inserts a project row, runs the script-generation job against NVIDIA
+// (short or long form) and persists the resulting hook/titles/beats. Shared
+// by POST / below (one project from the form) and routes/daily.js (six
+// projects from the daily Catholic-content pipeline, one call each).
+// Throws on failure — the project row and its failed job are left in place
+// (visible in the draft list at stage 1, same as a manual generation
+// failure) rather than deleted, so the caller can retry from the UI.
+async function generateProjectRecord({ tema, tono, duracion, audiencia, fuente, formato }) {
+  const params = { tema, tono, duracion, audiencia, fuente };
 
   const insertProject = db.prepare(`
-    INSERT INTO projects (tema, tono, duracion, audiencia, stage)
-    VALUES (@tema, @tono, @duracion, @audiencia, 1)
+    INSERT INTO projects (tema, tono, duracion, audiencia, formato, stage)
+    VALUES (@tema, @tono, @duracion, @audiencia, @formato, 1)
   `);
-  const info = insertProject.run(params);
+  const info = insertProject.run({ ...params, formato });
   const projectId = info.lastInsertRowid;
 
   const insertJob = db.prepare(
@@ -138,8 +123,9 @@ router.post('/', upload.single('pdf'), async (req, res) => {
   const jobInfo = insertJob.run(projectId);
 
   try {
-    const prompt = buildScriptPrompt(params);
-    const result = await callNvidia(prompt);
+    const result = formato === 'largo'
+      ? await callNvidiaLongScript(buildLongFormScriptPrompt(params))
+      : await callNvidia(buildScriptPrompt(params));
 
     db.prepare(`
       UPDATE projects SET
@@ -148,7 +134,7 @@ router.post('/', upload.single('pdf'), async (req, res) => {
       WHERE id = ?
     `).run(
       result.hook || '',
-      JSON.stringify(result.titulos || [temaTrimmed]),
+      JSON.stringify(result.titulos || [tema]),
       result.descripcion || '',
       JSON.stringify(result.hashtags || []),
       result.miniaturaTexto || '',
@@ -161,11 +147,47 @@ router.post('/', upload.single('pdf'), async (req, res) => {
     );
 
     const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
-    res.json(serializeProject(row));
+    return serializeProject(row);
   } catch (e) {
     db.prepare(
       "UPDATE jobs SET status = 'error', error_message = ?, updated_at = datetime('now') WHERE id = ?"
     ).run(String(e.message || e), jobInfo.lastInsertRowid);
+    throw new Error(e.message || 'No se pudo generar el borrador.');
+  }
+}
+
+// POST /api/projects — create a project and run the script-generation job.
+// Always multipart/form-data (even without a PDF) so the frontend has one
+// consistent request shape; the optional "pdf" file is used as extra source
+// material for the script prompt.
+router.post('/', upload.single('pdf'), async (req, res) => {
+  const { tema, tono, duracion, audiencia } = req.body || {};
+  const temaTrimmed = (tema || '').trim();
+  if (!temaTrimmed) {
+    return res.status(400).json({ error: 'Escribe un tema antes de generar.' });
+  }
+  const formato = (req.body && req.body.formato) === 'largo' ? 'largo' : 'short';
+
+  let fuente = '';
+  if (req.file) {
+    try {
+      fuente = await extractPdfText(req.file.buffer);
+    } catch (e) {
+      return res.status(400).json({ error: 'No se pudo leer el PDF: ' + (e.message || e) });
+    }
+  }
+
+  try {
+    const project = await generateProjectRecord({
+      tema: temaTrimmed,
+      tono: tono || 'Cercano y directo',
+      duracion: duracion || (formato === 'largo' ? '8 minutos' : '30 segundos'),
+      audiencia: (audiencia || '').trim(),
+      fuente,
+      formato
+    });
+    res.json(project);
+  } catch (e) {
     res.status(502).json({ error: e.message || 'No se pudo generar el borrador.' });
   }
 });
@@ -549,3 +571,8 @@ router.post('/:id/video', async (req, res) => {
 });
 
 module.exports = router;
+// Express Router() returns a function — attaching a property to it lets
+// routes/daily.js reuse the same project-generation logic without changing
+// how server/index.js mounts this module (`app.use('/api/projects', ...)`
+// still gets the router itself).
+module.exports.generateProjectRecord = generateProjectRecord;

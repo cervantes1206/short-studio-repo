@@ -166,6 +166,10 @@
   .beat-image-row{display:flex;align-items:flex-end;gap:8px;margin-top:6px;}
   .beat-image-row .beat-image{margin-top:0;flex:1;}
 
+  .seccion-head{
+    font-family:var(--font-mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;
+    color:var(--rec);border-top:1px solid var(--line);padding-top:12px;margin:16px 0 8px;
+  }
   .beat-direction{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px;}
   .direction-opt{
     display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;
@@ -249,6 +253,15 @@
   #channelsBody.open{display:block;}
   #researchBody{margin-top:16px;display:none;}
   #researchBody.open{display:block;}
+  #dailyBody{margin-top:16px;display:none;}
+  #dailyBody.open{display:block;}
+  .daily-result{
+    display:flex;justify-content:space-between;align-items:center;gap:10px;
+    background:var(--surface2);border:1px solid var(--line);border-radius:8px;
+    padding:9px 12px;font-size:12.5px;margin-bottom:8px;
+  }
+  .daily-result.err{border-color:var(--rec);color:#FFB3AC;}
+  .daily-result .t{color:var(--muted);}
   #researchLog{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;overflow-y:auto;white-space:pre-wrap;}
   .chan-list{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;}
   .chan-card{
@@ -348,6 +361,61 @@
     </div>
   </div>
 
+  <div class="panel" id="panelDaily">
+    <div class="toggle-row" id="dailyToggle">
+      <h2 style="margin:0;"><span class="n">✝️</span> Contenido diario católico</h2>
+      <div class="status"><span style="opacity:0.5;">▾</span></div>
+    </div>
+    <div id="dailyBody">
+      <div class="desc" style="margin-top:14px;">
+        Sube el PDF del Evangelio del día y el PDF de la biografía del santo del día. Se generan de una vez
+        <b>6 guiones</b>: 1 short del Evangelio, 3 reflexiones sencillas (vida personal, familia y trabajo — mismo
+        Evangelio, ángulo distinto cada una), 1 video largo con la vida del santo y 1 video largo que combina
+        Evangelio + santo, pensado para acumular horas de reproducción y monetizar. Cada uno queda como un
+        borrador normal en "Tus shorts" — se revisa, se generan imágenes/voz/video y se exporta o publica igual
+        que cualquier otro. La publicación a TikTok todavía no es automática: descarga el video ya armado y
+        súbelo tú mismo.
+      </div>
+
+      <label>PDF del Evangelio del día</label>
+      <input type="file" id="dailyEvangelioPdf" accept="application/pdf">
+      <label style="margin-top:10px;">Referencia del Evangelio (opcional, ej. "Lucas 12,32-48")</label>
+      <input type="text" id="dailyEvangelioRef" placeholder="Ej: Lucas 12,32-48">
+
+      <label style="margin-top:16px;">PDF de la biografía del santo del día</label>
+      <input type="file" id="dailySantoPdf" accept="application/pdf">
+      <label style="margin-top:10px;">Nombre del santo (opcional, ej. "San Agustín")</label>
+      <input type="text" id="dailySantoNombre" placeholder="Ej: San Agustín">
+
+      <div class="row3" style="margin-top:16px;">
+        <div>
+          <label>Tono</label>
+          <select id="dailyTono">
+            <option>Cercano, cálido y espiritual</option>
+            <option>Catequético y educativo</option>
+            <option>Motivacional</option>
+          </select>
+        </div>
+        <div>
+          <label>Duración de los 2 videos largos</label>
+          <select id="dailyDuracionLarga">
+            <option>8 minutos</option>
+            <option selected>10 minutos</option>
+            <option>15 minutos</option>
+          </select>
+        </div>
+        <div>
+          <label>Audiencia</label>
+          <input type="text" id="dailyAudiencia" placeholder="Ej: católicos que buscan vivir su fe en el día a día">
+        </div>
+      </div>
+
+      <div id="dailyErrorBox"></div>
+      <button class="primary" id="dailyGenerateBtn" type="button">Generar contenido del día (6 videos)</button>
+      <div id="dailyResults" style="margin-top:14px;"></div>
+    </div>
+  </div>
+
   <div class="timeline">
     <div class="timeline-track"><div class="timeline-fill" id="timelineFill" style="width:0%"></div></div>
     <div class="timeline-stages">
@@ -381,7 +449,24 @@
       <div class="panel" id="panel1">
         <h2><span class="n">01</span> Generar borrador</h2>
         <div class="desc">Dale a la IA el tema y el tono. Devuelve un gancho, guion por bloques, opciones de título, descripción y hashtags — todo editable después.</div>
-        <label>Tema del short</label>
+        <label>Formato</label>
+        <div class="video-style-picker" style="margin-bottom:14px;">
+          <label class="video-style-opt">
+            <input type="radio" name="formato" value="short" checked>
+            <span>⚡ Short (~30-60s) — para generar tráfico al canal</span>
+          </label>
+          <label class="video-style-opt">
+            <input type="radio" name="formato" value="largo">
+            <span>🎬 Video largo (8+ min) — para acumular horas y monetizar</span>
+          </label>
+          <div class="ai-video-note" id="formatoLargoNote" style="display:none;">
+            Los Shorts casi no suman horas de reproducción. El Programa de Socios de YouTube pide
+            <b>4.000 horas + 1.000 suscriptores</b>, y eso se consigue con video largo.
+            Ojo: un video de 8 min se divide en muchos más bloques, así que generar todas las
+            imágenes y la narración tarda bastante más que un Short.
+          </div>
+        </div>
+        <label>Tema del video</label>
         <input type="text" id="tema" placeholder="Ej: 3 errores al regar cactus">
         <div class="row3">
           <div>
@@ -627,7 +712,8 @@ function newDraftObj(){
     hook:'', beats:[], titulos:[], tituloSeleccionado:0,
     descripcion:'', hashtags:[], miniaturaTexto:'',
     checklist:{chk1:false,chk2:false,chk3:false,chk4:false}, iaGenerativa:false,
-    stage:1, titleForList:'Short sin título', voiceId:null, videoStyle:'kenburns', visualStyle:''
+    stage:1, titleForList:'Short sin título', voiceId:null, videoStyle:'kenburns', visualStyle:'',
+    formato:'short'
   };
 }
 
@@ -744,6 +830,11 @@ async function renderDraftList(){
 function hydrateFormFromDraft(){
   document.getElementById('tema').value = draft.tema;
   document.getElementById('tono').value = draft.tono;
+  // El formato define qué opciones de duración existen, así que va antes de
+  // asignar la duración guardada — si no, el <select> la descarta.
+  const formato = draft.formato || 'short';
+  document.querySelectorAll('input[name="formato"]').forEach(r=>{ r.checked = (r.value === formato); });
+  applyFormato(formato);
   document.getElementById('duracion').value = draft.duracion;
   document.getElementById('audiencia').value = draft.audiencia;
   renderStage2();
@@ -782,13 +873,20 @@ function renderStage2(){
   });
 
   const beatsEl = document.getElementById('beatsContainer');
-  beatsEl.innerHTML = (draft.beats||[]).map((b,i)=>`
+  const esLargo = (draft.formato || 'short') === 'largo';
+  beatsEl.innerHTML = (draft.beats||[]).map((b,i)=>{
+    // En formato largo, marcá el arranque de cada capítulo — es la estructura
+    // de retención del video y lo que después sirve de timestamps.
+    const prevSeccion = i > 0 ? (draft.beats[i-1].seccion || '') : null;
+    const nuevaSeccion = esLargo && b.seccion && b.seccion !== prevSeccion;
+    return `
+    ${nuevaSeccion ? `<div class="seccion-head">📖 ${escapeHtml(b.seccion)}</div>` : ''}
     <div class="beat">
       <div class="beat-head">
         <span>BLOQUE ${i+1} · ${escapeHtml(b.tiempo||'')}</span>
         <input class="visual-input" data-visual="${i}" value="${escapeHtml(b.visual||'')}" placeholder="Qué mostrar en pantalla...">
       </div>
-      <textarea rows="2" data-beat="${i}">${escapeHtml(b.texto||'')}</textarea>
+      <textarea rows="${esLargo ? 4 : 2}" data-beat="${i}">${escapeHtml(b.texto||'')}</textarea>
       <div class="beat-image-row">
         ${b.imagePath ? `<img class="beat-image" src="${b.imagePath}?t=${Date.now()}" alt="Imagen generada para el bloque ${i+1}">` : ''}
         <button class="ghost small" type="button" data-regen="${i}">🔄 ${b.imagePath?'Regenerar':'Generar'} imagen</button>
@@ -813,7 +911,8 @@ function renderStage2(){
         </div>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
   beatsEl.querySelectorAll('textarea').forEach(ta=>{
     ta.addEventListener('input', ()=>{ draft.beats[ta.dataset.beat].texto = ta.value; });
   });
@@ -861,6 +960,21 @@ function renderExport(){
 }
 
 // ---- AI generation (now handled by the backend — no API key in the browser) ----
+const DURACIONES = {
+  short: ['30 segundos', '45 segundos', '60 segundos'],
+  largo: ['8 minutos', '10 minutos', '15 minutos']
+};
+
+function applyFormato(formato){
+  const sel = document.getElementById('duracion');
+  sel.innerHTML = DURACIONES[formato].map(d=>`<option>${d}</option>`).join('');
+  document.getElementById('formatoLargoNote').style.display = (formato === 'largo') ? 'block' : 'none';
+}
+
+document.querySelectorAll('input[name="formato"]').forEach(r=>{
+  r.addEventListener('change', (e)=>applyFormato(e.target.value));
+});
+
 document.getElementById('generateBtn').addEventListener('click', async ()=>{
   const tema = document.getElementById('tema').value.trim();
   const errorBox = document.getElementById('errorBox');
@@ -869,9 +983,12 @@ document.getElementById('generateBtn').addEventListener('click', async ()=>{
     errorBox.innerHTML = '<div class="error-box">Escribe un tema antes de generar.</div>';
     return;
   }
+  const formato = document.querySelector('input[name="formato"]:checked').value;
   const btn = document.getElementById('generateBtn');
   btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span> Generando...';
+  btn.innerHTML = formato === 'largo'
+    ? '<span class="spinner"></span> Escribiendo guion largo... (puede tardar 1-2 min)'
+    : '<span class="spinner"></span> Generando...';
 
   const tono = document.getElementById('tono').value;
   const duracion = document.getElementById('duracion').value;
@@ -884,6 +1001,7 @@ document.getElementById('generateBtn').addEventListener('click', async ()=>{
     formData.append('tono', tono);
     formData.append('duracion', duracion);
     formData.append('audiencia', audiencia);
+    formData.append('formato', formato);
     if(pdfFile) formData.append('pdf', pdfFile);
 
     const response = await fetch('/api/projects', { method: 'POST', body: formData });
@@ -1225,6 +1343,87 @@ document.getElementById('originDisplay').innerText = window.location.origin;
 
 document.getElementById('channelsToggle').addEventListener('click', ()=>{
   document.getElementById('channelsBody').classList.toggle('open');
+});
+
+// ---- Contenido diario católico (Evangelio + santo del día -> 6 videos) ----
+document.getElementById('dailyToggle').addEventListener('click', ()=>{
+  document.getElementById('dailyBody').classList.toggle('open');
+});
+
+const DAILY_ETIQUETAS = {
+  evangelio_short: '⚡ Short del Evangelio',
+  reflexion_1: '⚡ Reflexión 1 — vida personal',
+  reflexion_2: '⚡ Reflexión 2 — familia',
+  reflexion_3: '⚡ Reflexión 3 — trabajo',
+  santo_largo: '🎬 Video largo — vida del santo',
+  combinado_largo: '🎬 Video largo — Evangelio + santo'
+};
+
+async function openProjectById(id){
+  const r = await fetch('/api/projects/'+id);
+  if(!r.ok) return;
+  draft = await r.json();
+  hydrateFormFromDraft();
+  renderStage2();
+  renderPhone();
+  renderVideoPreview();
+  setStage(2);
+}
+
+document.getElementById('dailyGenerateBtn').addEventListener('click', async ()=>{
+  const errorBox = document.getElementById('dailyErrorBox');
+  const resultsBox = document.getElementById('dailyResults');
+  errorBox.innerHTML = '';
+  resultsBox.innerHTML = '';
+
+  const evangelioFile = document.getElementById('dailyEvangelioPdf').files[0];
+  const santoFile = document.getElementById('dailySantoPdf').files[0];
+  if(!evangelioFile || !santoFile){
+    errorBox.innerHTML = '<div class="error-box">Sube los dos PDF: el Evangelio del día y la biografía del santo.</div>';
+    return;
+  }
+
+  const btn = document.getElementById('dailyGenerateBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Generando los 6 guiones... (puede tardar varios minutos, los 2 videos largos son lentos)';
+
+  try{
+    const formData = new FormData();
+    formData.append('evangelioPdf', evangelioFile);
+    formData.append('santoPdf', santoFile);
+    formData.append('evangelioReferencia', document.getElementById('dailyEvangelioRef').value.trim());
+    formData.append('santoNombre', document.getElementById('dailySantoNombre').value.trim());
+    formData.append('tono', document.getElementById('dailyTono').value);
+    formData.append('duracionLarga', document.getElementById('dailyDuracionLarga').value);
+    formData.append('audiencia', document.getElementById('dailyAudiencia').value.trim());
+
+    const response = await fetch('/api/daily', { method: 'POST', body: formData });
+    const result = await response.json();
+    if(!result || !Array.isArray(result.results)){
+      throw new Error(result.error || 'No se pudo generar el contenido del día.');
+    }
+
+    resultsBox.innerHTML = result.results.map(r=>{
+      const label = DAILY_ETIQUETAS[r.tipo] || r.tipo;
+      if(r.ok){
+        return `<div class="daily-result">✅ ${label} — <span class="t">${escapeHtml(r.project.titleForList)}</span>`
+          + `<button class="ghost small" type="button" data-open="${r.project.id}">Abrir</button></div>`;
+      }
+      return `<div class="daily-result err">❌ ${label} — ${escapeHtml(r.error)}</div>`;
+    }).join('');
+
+    resultsBox.querySelectorAll('[data-open]').forEach(b=>{
+      b.addEventListener('click', ()=>openProjectById(b.dataset.open));
+    });
+
+    renderDraftList();
+  }catch(e){
+    console.error(e);
+    errorBox.innerHTML = '<div class="error-box">No se pudo generar el contenido del día: '+escapeHtml(e.message)+'</div>';
+  }finally{
+    btn.disabled = false;
+    btn.innerHTML = 'Generar contenido del día (6 videos)';
+  }
 });
 
 // ---- Agente de Investigación (chat con Claude + búsqueda web) ----

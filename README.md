@@ -86,6 +86,21 @@ brew install ffmpeg-full
 ```
 `FFMPEG_PATH` y `FFPROBE_PATH` en `.env` deben apuntar a los binarios de `ffmpeg-full` (por ejemplo `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg` y `.../ffprobe` en macOS con Homebrew Apple Silicon), porque `ffmpeg-full` es "keg-only" y no se agrega solo al PATH. El video final se guarda en `server/storage/<id-del-proyecto>/short.mp4` (tampoco se sube al repo).
 
+## Contenido diario católico (Evangelio + santo del día → 6 videos)
+
+El panel colapsable **"✝️ Contenido diario católico"** (arriba del paso 01) automatiza la rutina de un canal católico diario: subes dos PDF —el Evangelio del día y la biografía del santo del día— y de un solo click se generan **6 guiones**, cada uno como un proyecto normal:
+
+- **1 short** con el Evangelio del día.
+- **3 reflexiones sencillas** sobre ese mismo Evangelio, cada una con un ángulo distinto (vida personal, familia, trabajo) para que no salgan casi iguales.
+- **1 video largo** (8+ min) con la vida del santo del día.
+- **1 video largo** que combina Evangelio + santo, pensado para acumular horas de reproducción y calificar al Programa de Socios de YouTube.
+
+Cada PDF se usa como **fuente de referencia** para que la IA escriba el guion (igual que el campo "Info de referencia en PDF" del paso 01) — no se copia textual: la IA redacta gancho, beats con tiempo/narración/nota visual, títulos, descripción y hashtags a partir de ese contenido. Si tu PDF ya es un guion cerrado que quieres usar palabra por palabra sin que la IA lo reescriba, genera cada video por separado desde el paso 01 y pega el texto directamente en el guion por bloques (paso 02) en vez de usar este panel.
+
+Los 6 quedan en "Tus shorts" en stage 2 (Revisar) — desde ahí seguís el flujo normal de la app para cada uno: generar imágenes, narración y armar el video, y exportar/publicar. La generación es secuencial (no en paralelo) para no saturar el límite de 40 solicitudes/minuto de la API gratuita de NVIDIA; los 2 videos largos tardan bastante más que los shorts. Si algún guion falla (por ejemplo, un timeout de la IA), los demás igual se generan — el panel te muestra cuál falló y por qué, sin perder los que sí funcionaron.
+
+**TikTok:** por ahora no hay publicación automática a TikTok (eso necesita una app propia registrada en TikTok for Developers con acceso a la Content Posting API, aprobada por TikTok). El video final queda descargable como MP4 vertical desde cada proyecto — lo subes tú mismo a TikTok. Si en algún momento tienes esas credenciales, se puede agregar publicación directa igual que existe hoy para YouTube.
+
 ## Conectar tu canal de YouTube (opcional)
 
 La publicación directa usa OAuth de Google desde el navegador — tus credenciales nunca pasan por ningún servidor intermedio. Necesitas tu propio proyecto de Google Cloud:
@@ -115,6 +130,7 @@ shorts-studio/
 │   ├── db.js             # conexión SQLite + creación de tablas (projects, beats, jobs)
 │   ├── storage.js        # guarda imágenes, audios y el video final en server/storage/<id>/
 │   ├── routes/projects.js   # endpoints /api/projects (crear, listar, ver, editar, imágenes, voz, video)
+│   ├── routes/daily.js   # endpoint /api/daily — pipeline de contenido diario católico (ver abajo)
 │   ├── providers/llm.js  # llamada a la API gratuita de NVIDIA (NIM) para el guion
 │   ├── providers/image.js  # llamada a Gemini ("Nano Banana") para generar/editar imágenes por bloque
 │   ├── providers/tts.js   # llamada a ElevenLabs para la narración con voz IA por bloque

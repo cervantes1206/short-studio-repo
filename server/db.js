@@ -67,6 +67,12 @@ addColumnIfMissing('projects', "visual_style TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('beats', "chat_history TEXT NOT NULL DEFAULT '[]'");
 addColumnIfMissing('beats', "direction TEXT NOT NULL DEFAULT '[]'");
 addColumnIfMissing('beats', 'direction_selected INTEGER NOT NULL DEFAULT 0');
+// 'short' (~30-60s, el modo original) o 'largo' (8+ min, pensado para
+// calificar al Programa de Socios de YouTube — ver director/prompt.js).
+addColumnIfMissing('projects', "formato TEXT NOT NULL DEFAULT 'short'");
+// Solo se usa en formato largo: agrupa beats en capítulos, que sirven tanto
+// para la estructura de retención como para los timestamps de la descripción.
+addColumnIfMissing('beats', "seccion TEXT NOT NULL DEFAULT ''");
 
 // Single global thread — this app is single-user/local, and research happens
 // before a project exists, so it isn't scoped to one.
