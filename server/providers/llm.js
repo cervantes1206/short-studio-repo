@@ -106,7 +106,9 @@ const LONG_SCRIPT_MAX_TOKENS = 8192;
 
 // NVIDIA's free-tier endpoints run on serverless GPU functions (NVCF) that cold-start —
 // the first call after idle time can 404/5xx even with a valid request. Retry a couple times.
-const COLD_START_STATUSES = new Set([404, 408, 429, 500, 502, 503, 504]);
+// 529 ("Service temporarily overloaded") shows up too under real load — seen twice in a
+// single 6-call daily-content run — and is just as transient as the others here.
+const COLD_START_STATUSES = new Set([404, 408, 429, 500, 502, 503, 504, 529]);
 const RETRY_DELAYS_MS = [800, 1500, 2500, 4000];
 // Node's fetch has no default timeout — a stalled connection would hang
 // forever and never reach the retry loop. Generous because a long-form

@@ -74,6 +74,15 @@ router.post(
       ? `Evangelio del día y vida de ${santoNombre}: reflexión completa`
       : 'Evangelio del día y vida del santo: reflexión completa';
 
+    // El guion combinado ya pide 8192 tokens de salida (formato largo) — sumarle las
+    // dos fuentes completas (hasta 8.000 caracteres cada una, ver providers/pdf.js)
+    // infla el prompt de entrada lo suficiente como para rozar el timeout de 5 min por
+    // intento. Recorta cada mitad para esta llamada puntual; evangelio_short, las 3
+    // reflexiones y santo_largo siguen usando su fuente completa.
+    const RECORTE_FUENTE_COMBINADA = 3500;
+    const recortar = (texto) =>
+      texto.length > RECORTE_FUENTE_COMBINADA ? texto.slice(0, RECORTE_FUENTE_COMBINADA) + '…' : texto;
+
     const specs = [
       { tipo: 'evangelio_short', tema: evangelioLabel, formato: 'short', duracion: '60 segundos', fuente: evangelioTexto },
       ...REFLEXIONES.map((r) => ({ ...r, formato: 'short', duracion: '60 segundos', fuente: evangelioTexto })),
@@ -83,7 +92,7 @@ router.post(
         tema: combinadoLabel,
         formato: 'largo',
         duracion: duracionLarga,
-        fuente: `EVANGELIO DEL DÍA:\n${evangelioTexto}\n\n---\n\nVIDA DEL SANTO DEL DÍA:\n${santoTexto}`
+        fuente: `EVANGELIO DEL DÍA:\n${recortar(evangelioTexto)}\n\n---\n\nVIDA DEL SANTO DEL DÍA:\n${recortar(santoTexto)}`
       }
     ];
 
